@@ -1,0 +1,201 @@
+{
+  "evolution_queries": {
+    "T1": {
+      "q_pr372": {
+        "candidates": 40,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 44,
+        "search_intent": "membership",
+        "top_urls": [
+          "/",
+          "/",
+          "/",
+          "/",
+          "/pull/72",
+          "/pull/27#issuecomment-209084591",
+          "/issues/69",
+          "/issues/30#issuecomment-205273501"
+        ]
+      },
+      "q_release_220": {
+        "candidates": 10,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 0,
+        "search_intent": "release",
+        "top_urls": [
+          "/issues/109",
+          "/issues/93",
+          "/issues/118",
+          "/issues/112",
+          "/pull/95#issuecomment-347792781",
+          "/issues/116",
+          "/issues/108",
+          "/issues/90"
+        ]
+      },
+      "q_simplejson_pr152": {
+        "candidates": 42,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 50,
+        "search_intent": "decision",
+        "top_urls": [
+          "/pull/63#issuecomment-226116816",
+          "/issues/21#issuecomment-19001856",
+          "/issues/92",
+          "/issues/110#issuecomment-433577564",
+          "/issues/108#issuecomment-431471463",
+          "/issues/118",
+          "/issues/118#issuecomment-434652984",
+          "/pull/72"
+        ]
+      }
+    },
+    "T2": {
+      "q_pr372": {
+        "candidates": 42,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 50,
+        "search_intent": "membership",
+        "top_urls": [
+          "/releases",
+          "/releases",
+          "/",
+          "/",
+          "/",
+          "/",
+          "/pull/164",
+          "/pull/200"
+        ]
+      },
+      "q_release_220": {
+        "candidates": 2,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 0,
+        "search_intent": "release",
+        "top_urls": [
+          "/releases",
+          "/releases"
+        ]
+      },
+      "q_simplejson_pr152": {
+        "candidates": 47,
+        "has_220_release": false,
+        "has_pr152": true,
+        "has_pr372": false,
+        "paths": 50,
+        "search_intent": "decision",
+        "top_urls": [
+          "/issues/146",
+          "/issues/146#issuecomment-590060970",
+          "/pull/63#issuecomment-226116816",
+          "/pull/152",
+          "/issues/146#issuecomment-592275222",
+          "/pull/70",
+          "/issues/21#issuecomment-19001856",
+          "/pull/133#pullrequestreview-246727511"
+        ]
+      }
+    },
+    "T3": {
+      "q_pr372": {
+        "candidates": 50,
+        "has_220_release": false,
+        "has_pr152": false,
+        "has_pr372": true,
+        "paths": 50,
+        "search_intent": "membership",
+        "top_urls": [
+          "/pulls/372",
+          "/releases",
+          "/releases",
+          "/releases",
+          "/releases",
+          "/releases",
+          "/releases",
+          "/"
+        ]
+      },
+      "q_release_220": {
+        "candidates": 1,
+        "has_220_release": true,
+        "has_pr152": false,
+        "has_pr372": false,
+        "paths": 50,
+        "search_intent": "release",
+        "top_urls": [
+          "/releases"
+        ]
+      },
+      "q_simplejson_pr152": {
+        "candidates": 47,
+        "has_220_release": false,
+        "has_pr152": true,
+        "has_pr372": false,
+        "paths": 50,
+        "search_intent": "decision",
+        "top_urls": [
+          "/issues/146",
+          "/issues/146#issuecomment-590060970",
+          "/pull/63#issuecomment-226116816",
+          "/pull/152",
+          "/issues/146#issuecomment-592275222",
+          "/pull/70",
+          "/issues/21#issuecomment-19001856",
+          "/pull/408"
+        ]
+      }
+    }
+  },
+  "stages": {
+    "T1_initial": {
+      "cutoff": "2018-10-31T23:59:59Z",
+      "entities": 1741,
+      "relations": 3375,
+      "sources": 2528,
+      "write_ms": 4532.38
+    },
+    "T2_delta": {
+      "cutoff": "2021-05-31T23:59:59Z",
+      "delta_ms": 1721.71,
+      "entities": 2861,
+      "entities_upserted": 1122,
+      "evidence_upserted": 4286,
+      "fingerprint": "4c8dbfc7e8e72fafb35beaad1502b7174c3bfc43257717d286cfdc34c5d94ab9",
+      "relations": 7053,
+      "relations_upserted": 3678,
+      "sources": 4807,
+      "sources_upserted": 2286
+    },
+    "T3_delta": {
+      "cutoff": "2026-11-16T06:31:18Z",
+      "delta_ms": 2604.35,
+      "entities": 4067,
+      "entities_upserted": 1209,
+      "equivalence": {
+        "entity_count_equal": true,
+        "evidence_count_equal": true,
+        "fingerprint_equal": true,
+        "relation_count_equal": true,
+        "source_count_equal": true
+      },
+      "evidence_upserted": 6768,
+      "fingerprint": "928512f3dea7c5b3a804acd72c8f65a25903bfc6677fd3ab86ae00ddaae9f19a",
+      "full_rebuild_ms": 3088.0,
+      "relations": 11674,
+      "relations_upserted": 4621,
+      "sources": 7417,
+      "sources_upserted": 2614,
+      "speedup_vs_full_rebuild": 1.19
+    }
+  }
+}

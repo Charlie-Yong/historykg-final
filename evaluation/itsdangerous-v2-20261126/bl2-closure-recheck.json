@@ -1,0 +1,98 @@
+{
+  "verified_at": "2026-11-30T17:15:04+08:00",
+  "scope": "Single live post-fix regression. The original evaluation scores are historical.",
+  "repo": "pallets-eco/blinker",
+  "case": "BL2",
+  "dataset_id": "dataset:ea5bc3a05942f191c9fb23f8eb268e15b50b5e70946202b8d2052c1b6170f4d4",
+  "question": "Issue #128 是由哪个 PR 关闭的？该 PR 的合并提交 SHA 是什么，改了哪些文件？请附出处。",
+  "runtime": {
+    "graph": "Neo4j 5.26.0",
+    "query_mode": "cypher_subgraph",
+    "index": "SQLite FTS5"
+  },
+  "model": "bailian/deepseek-v4.1-flash-1017",
+  "http_status": 200,
+  "request_count": 1,
+  "charge_cny": 0.013954,
+  "usage": {
+    "prompt_tokens": 4149,
+    "completion_tokens": 707
+  },
+  "provider_reported_reasoning_tokens": 507,
+  "timings_ms": {
+    "retrieve_graph": 477.202,
+    "total": 5637.357,
+    "answer_ms": 5160.155
+  },
+  "checks": {
+    "official_graphql_cited_for_closure": true,
+    "merge_sha_cited": true,
+    "all_three_modified_files_cited": true,
+    "all_answer_citation_offsets_match": true
+  },
+  "claims": [
+    {
+      "statement": "GitHub 官方关闭记录显示，Issue #128 已关闭，并由已合并的 PR #141 关闭。",
+      "citations": [
+        {
+          "source_id": "SourceDocument:355645d81131a5a046cce3196fcde618fb2fd4228ac2517a2721451eb15c70c7",
+          "url": "https://api.github.com/graphql",
+          "detail_url": "https://github.com/pallets-eco/blinker/issues/128",
+          "start": 5074,
+          "end": 5641,
+          "quote": "{\n    \"__typename\": \"Issue\",\n    \"closed\": true,\n    \"closedAt\": \"2024-04-26T18:42:25Z\",\n    \"closedByPullRequestsReferences\": {\n      \"nodes\": [\n        {\n          \"__typename\": \"PullRequest\",\n          \"merged\": true,\n          \"mergedAt\": \"2024-04-26T18:42:24Z\",\n          \"number\": 141,\n          \"repository\": {\n            \"nameWithOwner\": \"pallets-eco/blinker\"\n          },\n          \"url\": \"https://github.com/pallets-eco/blinker/pull/141\"\n        }\n      ]\n    },\n    \"number\": 128,\n    \"repository\": {\n      \"nameWithOwner\": \"pallets-eco/blinker\"\n    }\n  }"
+        }
+      ]
+    },
+    {
+      "statement": "PR #141 的实际合并提交 SHA 是 8a6693cf7c985ec67062399143c70aff156a2ed6。",
+      "citations": [
+        {
+          "source_id": "SourceDocument:618d665650e3cc2014a2767b371ee3a35ebfb2845389f0c073e3017888c49884",
+          "url": "https://api.github.com/repos/pallets-eco/blinker/pulls/141",
+          "start": 16871,
+          "end": 17046,
+          "quote": "  \"merge_commit_sha\": \"8a6693cf7c985ec67062399143c70aff156a2ed6\",\n  \"mergeable\": null,\n  \"mergeable_state\": \"unknown\",\n  \"merged\": true,\n  \"merged_at\": \"2024-04-26T18:42:24Z\","
+        }
+      ]
+    },
+    {
+      "statement": "该合并提交相对 f231b86a9e6a2aaee9b382de46f712e309d207a2 修改的文件为 CHANGES.rst、pyproject.toml 和 src/blinker/__init__.py。",
+      "citations": [
+        {
+          "source_id": "SourceDocument:60bd46b5f4deb74496090f5242fa1127eb7b86e6d75ed05a49d6fc5d5f2c9aa8",
+          "url": "https://github.com/pallets-eco/blinker",
+          "detail_url": "https://github.com/pallets-eco/blinker/commit/8a6693cf7c985ec67062399143c70aff156a2ed6",
+          "start": 0,
+          "end": 341,
+          "quote": "{\n  \"command\": [\n    \"git\",\n    \"diff-tree\",\n    \"--no-commit-id\",\n    \"-r\",\n    \"-M\",\n    \"--name-status\",\n    \"-z\",\n    \"f231b86a9e6a2aaee9b382de46f712e309d207a2\",\n    \"8a6693cf7c985ec67062399143c70aff156a2ed6\"\n  ],\n  \"returncode\": 0,\n  \"stdout\": \"M\\u0000CHANGES.rst\\u0000M\\u0000pyproject.toml\\u0000M\\u0000src/blinker/__init__.py\\u0000\"\n}\n"
+        }
+      ]
+    },
+    {
+      "statement": "PR #141 的正文包含“closes #128”，但这只是 PR 作者声明；官方关闭关系以 passage 1 的 closedByPullRequestsReferences 记录为准。",
+      "citations": [
+        {
+          "source_id": "SourceDocument:bd81096c63e7bed2c69cbcb9004b15b2d6f8c4cf9e784038143b42ebfc360474",
+          "url": "https://github.com/pallets-eco/blinker/pull/141",
+          "start": 0,
+          "end": 11,
+          "quote": "closes #128"
+        },
+        {
+          "source_id": "SourceDocument:355645d81131a5a046cce3196fcde618fb2fd4228ac2517a2721451eb15c70c7",
+          "url": "https://api.github.com/graphql",
+          "detail_url": "https://github.com/pallets-eco/blinker/issues/128",
+          "start": 5074,
+          "end": 5641,
+          "quote": "{\n    \"__typename\": \"Issue\",\n    \"closed\": true,\n    \"closedAt\": \"2024-04-26T18:42:25Z\",\n    \"closedByPullRequestsReferences\": {\n      \"nodes\": [\n        {\n          \"__typename\": \"PullRequest\",\n          \"merged\": true,\n          \"mergedAt\": \"2024-04-26T18:42:24Z\",\n          \"number\": 141,\n          \"repository\": {\n            \"nameWithOwner\": \"pallets-eco/blinker\"\n          },\n          \"url\": \"https://github.com/pallets-eco/blinker/pull/141\"\n        }\n      ]\n    },\n    \"number\": 128,\n    \"repository\": {\n      \"nameWithOwner\": \"pallets-eco/blinker\"\n    }\n  }"
+        }
+      ]
+    }
+  ],
+  "source_files_sha256": {
+    "historykg/io.py": "2a43807c66f87533b84350497fd20d53f0d4046397921c224da5716dba43c19e",
+    "historykg/query/history_evidence.py": "204a43230ee80d05c89883e38d196bb1e1000c88fb8d4c20a8b4722ef2128523",
+    "historykg/query/service.py": "cb50bdaf8295d38b2205441f321db60fe7eaf9ab0d838a62831e89b1c03f3489"
+  }
+}

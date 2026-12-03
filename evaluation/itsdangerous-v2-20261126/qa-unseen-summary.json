@@ -1,0 +1,457 @@
+{
+  "questions": 8,
+  "results": {
+    "A_v2": {
+      "accuracy": 0.6364,
+      "answer_cache_hit_questions": [],
+      "answer_cache_unknown_questions": [],
+      "max": 22,
+      "median_seconds": 2.71,
+      "median_seconds_without_answer_cache": 2.71,
+      "per_question": [
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rationale",
+          "citations": 3,
+          "id": "U1",
+          "max": 4,
+          "note": "核心理由与历史兼容性均有原文支持；但未明确说明#145中保持默认的决定，出处未精确到具体评论锚点",
+          "paths": 0,
+          "points": [
+            0.5,
+            1,
+            1,
+            0.5
+          ],
+          "score": 3.0,
+          "seconds": 3.83,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rejected",
+          "citations": 2,
+          "id": "U2",
+          "max": 3,
+          "note": "答案仅复述issue内容与关闭信息，未说明超出范围、未提子类化Signer建议、未附维护者评论出处。",
+          "paths": 0,
+          "points": [
+            0,
+            0,
+            0
+          ],
+          "score": 0,
+          "seconds": 2.63,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 2,
+          "id": "U3",
+          "max": 3,
+          "note": "SHA与合并时间正确有出处；改动说明偏离rubric的泛型serializer目标，文件列表未给出",
+          "paths": 0,
+          "points": [
+            0.5,
+            1,
+            0
+          ],
+          "score": 1.5,
+          "seconds": 2.914,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 2,
+          "id": "U4",
+          "max": 3,
+          "note": "前两项有出处支持；文件列表未给出，明确说明缺口但未列出文件，第三项不得分。",
+          "paths": 0,
+          "points": [
+            1,
+            1,
+            0
+          ],
+          "score": 2,
+          "seconds": 2.785,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "release_date",
+          "citations": 1,
+          "id": "U5",
+          "max": 2,
+          "note": "日期与出处均准确，引用GitHub releases API数据支持。",
+          "paths": 0,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 2.577,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "release_membership",
+          "citations": 2,
+          "id": "U6",
+          "max": 3,
+          "note": "SHA正确且有出处；但未核查标签与发布清单，未给出2.2.0结论，仅声明无法确定。",
+          "paths": 0,
+          "points": [
+            1,
+            0,
+            0.5
+          ],
+          "score": 1.5,
+          "seconds": 3.324,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "code_behavior",
+          "citations": 2,
+          "id": "U7",
+          "max": 2,
+          "note": "两要点均准确：unsign转发max_age并load_payload，return_timestamp控制二元组返回，附timed.py出处。",
+          "paths": 0,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 2.616,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "false_premise_abstention",
+          "citations": 0,
+          "id": "U8",
+          "max": 2,
+          "note": "正确拒绝假前提，未编造PR或SHA，并基于冻结数据说明无相关记录。",
+          "paths": 0,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 2.147,
+          "status": "empty"
+        }
+      ],
+      "score": 14.0,
+      "total_citations": 14,
+      "uncached_question_count": 8
+    },
+    "B_v2_deep": {
+      "accuracy": 0.8864,
+      "answer_cache_hit_questions": [],
+      "answer_cache_unknown_questions": [],
+      "max": 22,
+      "median_seconds": 9.66,
+      "median_seconds_without_answer_cache": 9.66,
+      "per_question": [
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rationale",
+          "citations": 50,
+          "id": "U1",
+          "max": 4,
+          "note": "四项均覆盖：拒绝切换、HMAC中间步骤理由、token失效兼容性理由及#145评论出处齐全。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "score": 4,
+          "seconds": 12.55,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rejected",
+          "citations": 37,
+          "id": "U2",
+          "max": 3,
+          "note": "三项均准确：拒绝理由为超出范围，建议子类化Signer，并附Issue与评论出处。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1
+          ],
+          "score": 3,
+          "seconds": 4.921,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 49,
+          "id": "U3",
+          "max": 3,
+          "note": "三项均给出且出处支持：改动说明、SHA 135eb234…及 API 记录、两文件 diff-tree 证据。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1
+          ],
+          "score": 3,
+          "seconds": 8.531,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 49,
+          "id": "U4",
+          "max": 3,
+          "note": "前两项完整准确；文件列表超出评分范围，含目标两文件但混入其他文件，给0.5分。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            0.5
+          ],
+          "score": 2.5,
+          "seconds": 10.782,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "release_date",
+          "citations": 51,
+          "id": "U5",
+          "max": 2,
+          "note": "UTC时间与官方Release出处均准确且有API证据支持。",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 2.44,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "release_membership",
+          "citations": 42,
+          "id": "U6",
+          "max": 3,
+          "note": "给出合并SHA正确；但未核查标签/Release归属，未指出2.2.0，也缺tags/compare与releases出处",
+          "paths": 50,
+          "points": [
+            1,
+            0,
+            0
+          ],
+          "score": 1,
+          "seconds": 16.699,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "code_behavior",
+          "citations": 48,
+          "id": "U7",
+          "max": 2,
+          "note": "两评分点均覆盖：unsign(max_age, return_timestamp=True)+load_payload，及按return_timestamp返回二元组，均附timed.py出处。",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 50.554,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "false_premise_abstention",
+          "citations": 53,
+          "id": "U8",
+          "max": 2,
+          "note": "正确拒绝假前提，未编造PR/SHA，并基于冻结范围说明缺口",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 5.953,
+          "status": "ok"
+        }
+      ],
+      "score": 19.5,
+      "total_citations": 379,
+      "uncached_question_count": 8
+    },
+    "B_v2_fast": {
+      "accuracy": 0.9091,
+      "answer_cache_hit_questions": [
+        "U5",
+        "U8"
+      ],
+      "answer_cache_unknown_questions": [],
+      "max": 22,
+      "median_seconds": 2.98,
+      "median_seconds_without_answer_cache": 3.26,
+      "per_question": [
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rationale",
+          "citations": 48,
+          "id": "U1",
+          "max": 4,
+          "note": "四项均覆盖：拒绝切换、HMAC中间步骤理由、历史失效问题、附#145评论原文出处。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "score": 4,
+          "seconds": 5.084,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "decision_rejected",
+          "citations": 36,
+          "id": "U2",
+          "max": 3,
+          "note": "三项均准确：拒绝理由为超出范围，建议子类化Signer，并附Issue #224评论出处。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1
+          ],
+          "score": 3,
+          "seconds": 2.348,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 49,
+          "id": "U3",
+          "max": 3,
+          "note": "三项均准确：改动说明、SHA与合并时间、两文件均有出处支持。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1
+          ],
+          "score": 3,
+          "seconds": 2.793,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "pr_change_trace",
+          "citations": 49,
+          "id": "U4",
+          "max": 3,
+          "note": "三项均准确：EOL移除说明、SHA与合并时间、文件列表含所需两文件且与diff一致。",
+          "paths": 50,
+          "points": [
+            1,
+            1,
+            1
+          ],
+          "score": 3,
+          "seconds": 3.559,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": true,
+          "category": "release_date",
+          "citations": 51,
+          "id": "U5",
+          "max": 2,
+          "note": "日期与出处均准确，引用GitHub releases API数据支持。",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 0.709,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "release_membership",
+          "citations": 42,
+          "id": "U6",
+          "max": 3,
+          "note": "仅给出合并SHA及出处；未核查标签与release，明确表示无法确定最早正式Release，2.2.0结论缺失。",
+          "paths": 50,
+          "points": [
+            1,
+            0,
+            0
+          ],
+          "score": 1,
+          "seconds": 3.172,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": false,
+          "category": "code_behavior",
+          "citations": 49,
+          "id": "U7",
+          "max": 2,
+          "note": "两条评分点均由引用源码直接支持，出处明确，无编造。",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 3.349,
+          "status": "ok"
+        },
+        {
+          "answer_cache_hit": true,
+          "category": "false_premise_abstention",
+          "citations": 46,
+          "id": "U8",
+          "max": 2,
+          "note": "正确拒绝假前提，未编造PR或SHA，并基于冻结数据说明无相关记录。",
+          "paths": 50,
+          "points": [
+            1,
+            1
+          ],
+          "score": 2,
+          "seconds": 0.67,
+          "status": "empty"
+        }
+      ],
+      "score": 20,
+      "total_citations": 370,
+      "uncached_question_count": 6
+    }
+  },
+  "spend": {
+    "approaching_cap": false,
+    "calls": 234,
+    "cap_cny": 15.0,
+    "recorded_at": "2026-11-26T08:51:35Z",
+    "remaining_cny": 9.4247,
+    "spent_cny": 5.5753
+  }
+}

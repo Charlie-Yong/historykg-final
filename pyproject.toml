@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "historykg-archaeologist"
+version = "1.4.0"
+description = "Project history collector and knowledge-graph course project"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx[socks]>=0.27",
+    "sqlalchemy>=2,<3",
+    "psycopg[binary]>=3,<4",
+    "pydantic>=2,<3",
+    "neo4j==5.26.0",
+    "streamlit==1.66.1",
+    "altair==6.3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+historykg-collector = "historykg.collector:main"
+historykg = "historykg.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["historykg*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
