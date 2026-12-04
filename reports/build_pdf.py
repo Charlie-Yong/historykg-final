@@ -11,7 +11,15 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    Image,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 pdfmetrics.registerFont(TTFont(
@@ -40,6 +48,9 @@ STYLES = {
                           wordWrap="CJK", spaceAfter=5),
     "small": ParagraphStyle("small", fontName="HeadCN", fontSize=9, leading=15,
                             alignment=TA_CENTER, textColor=HexColor("#163846")),
+    "table_caption": ParagraphStyle("table_caption", fontName="HeadCN", fontSize=9.2, leading=14.5,
+                                    alignment=TA_CENTER, textColor=HexColor("#163846"),
+                                    spaceBefore=8, spaceAfter=4, keepWithNext=True),
     "table": ParagraphStyle("table", fontName="BodyCN", fontSize=8.2, leading=12.6,
                             wordWrap="CJK", textColor=HexColor("#243b44")),
     "table_head": ParagraphStyle("table_head", fontName="HeadCN", fontSize=8.4,
@@ -49,6 +60,7 @@ STYLES = {
 
 URL_RE = re.compile(r"https?://[^\s，。；]+")
 SEPARATOR_RE = re.compile(r"^\|(?:\s*:?-{3,}:?\s*\|)+$")
+TABLE_CAPTION_RE = re.compile(r"^(?:\*\*)?(表\s*\d+[：:].+?)(?:\*\*)?$")
 
 
 def page(canvas, doc, *, project="Flask"):
@@ -73,6 +85,7 @@ def _bind_cjk_punctuation(html):
 
 def inline_markup(text):
     html = escape(text.replace("\u2013", "-")).replace("`", "")
+    html = re.sub(r"&lt;sub&gt;(.+?)&lt;/sub&gt;", r"<sub>\1</sub>", html)
     html = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html)
     html = URL_RE.sub(
         lambda match: f'<link href="{match.group(0)}" color="#1f5f75">{match.group(0)}</link>',
@@ -94,7 +107,7 @@ def table_widths(rows, available=483):
         weights.append(max(12, min(longest + 4, 56)))
     total = sum(weights)
     widths = [available * weight / total for weight in weights]
-    # Ensure narrow numeric ID / short label columns (e.g. 11-digit student IDs) don't wrap unnecessarily.
+    # Keep narrow numeric ID / short label columns (e.g., 11-digit IDs) on one line.
     for index in range(columns):
         header = rows[0][index].strip()
         if "学号" in header and widths[index] < 64:
@@ -105,6 +118,12 @@ def table_widths(rows, available=483):
                 widths[widest] -= deficit
         elif ("互评" in header or "权重" in header) and widths[index] < 54:
             deficit = 54 - widths[index]
+            widest = max(range(columns), key=lambda i: widths[i])
+            if widest != index and widths[widest] - deficit > 140:
+                widths[index] += deficit
+                widths[widest] -= deficit
+        elif ("A_v2" in header or "B_v2_" in header) and widths[index] < 64:
+            deficit = 64 - widths[index]
             widest = max(range(columns), key=lambda i: widths[i])
             if widest != index and widths[widest] - deficit > 140:
                 widths[index] += deficit
@@ -167,10 +186,15 @@ def render(source, output, project):
             scale = min(483 / image.imageWidth, 330 / image.imageHeight)
             image.drawWidth, image.drawHeight = image.imageWidth * scale, image.imageHeight * scale
             emit(KeepTogether([
-                image, Spacer(1, 5), Paragraph(inline_markup(match[1]), STYLES["small"]), Spacer(1, 12)
+                image,
+                Spacer(1, 5),
+                Paragraph(inline_markup(match[1]), STYLES["small"]),
+                Spacer(1, 12),
             ]))
             continue
-        if references and all(re.match(r"(?:[-*]|\d+\.|\[\d+\]) ", line) for line in block.splitlines()):
+        if references and all(
+            re.match(r"(?:[-*]|\d+\.|\[\d+\]) ", line) for line in block.splitlines()
+        ):
             lines = [Paragraph(inline_markup(line), STYLES["ref"]) for line in block.splitlines()]
             emit(lines[0])
             flow.extend(lines[1:])
@@ -185,6 +209,11 @@ def render(source, output, project):
             if items:
                 emit(items[0])
                 flow.extend(items[1:])
+            continue
+        if cap_match := TABLE_CAPTION_RE.fullmatch(block.strip()):
+            pending_headings.append(
+                Paragraph(inline_markup(cap_match.group(1)), STYLES["table_caption"])
+            )
             continue
         if block.startswith("# "):
             kind, text = "title", block[2:]
@@ -203,9 +232,15 @@ def render(source, output, project):
         else:
             text = block.replace("\n", " ")
             plain_prefix = re.sub(r"^\*\*(.+?)\*\*", r"\1", text)
-            kind = "ref" if references else "note" if plain_prefix.startswith(
-                ("2026年", "说明：", "关键词：", "关键词:", "隐私保护提示：", "课程实名提交确认：", "口径透明度说明：")
-            ) else "body"
+            kind = "ref" if references else "note" if plain_prefix.startswith((
+                "2026年",
+                "说明：",
+                "关键词：",
+                "关键词:",
+                "隐私保护提示：",
+                "课程实名提交确认：",
+                "口径透明度说明：",
+            )) else "body"
         html = inline_markup(text)
         para = Paragraph(html, STYLES[kind])
         if kind in ("h1", "h2"):

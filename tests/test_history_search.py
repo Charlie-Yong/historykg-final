@@ -20,9 +20,569 @@ from historykg.query.service import prepare_query
 
 def test_colloquial_release_and_membership_questions():
     assert search_intent("2.0.1 是哪天出的？") == "release"
+    assert search_intent("2.2.0 何时上线？") == "release"
+    assert search_intent("2.2.0 哪天发出来的？") == "release"
+    assert search_intent("2.0.0rc2 算正式版还是预发布版？") == "release"
+    assert search_intent("2.0.0rc2 是否是一个正式版？") == "release"
+    assert search_intent("2.0.0rc2 是预发布还是正式版？") == "release"
     assert search_intent("PR #372 最早进了哪个正式版？") == "membership"
+    # Regression cases from U6 and BL3 plus colloquial Chinese/English membership phrasing.
+    assert (
+        search_intent(
+            "PR #373 最早进入哪个正式 GitHub Release？请说明其合并提交、版本标签核查结果与出处。"
+        )
+        == "membership"
+    )
+    assert (
+        search_intent("PR #141 改了什么？是否包含在已冻结的最新正式版 1.9.0 中？请给出核对出处。")
+        == "membership"
+    )
+    assert search_intent("PR #141 是否包含在 1.5 中？") == "membership"
+    assert search_intent("1.5 正式版包含 PR #141 吗？") == "membership"
+    assert (
+        search_intent("PR #373 是否包含在 pallets/itsdangerous 的正式 GitHub Release 中？")
+        == "membership"
+    )
+    assert search_intent("PR #373 有没有合进 2.2.0？") == "membership"
+    assert search_intent("PR #373 收进哪个版本了？") == "membership"
+    assert search_intent("2.2.0 包含 PR #373 吗？") == "membership"
+    assert search_intent("2.2.0 里有没有 PR #373？") == "membership"
+    assert search_intent("2.2.0 正式版里有没有合入 PR #373？") == "membership"
+    assert search_intent("2.2.0 是否已包含 PR #373？") == "membership"
+    assert search_intent("Which official GitHub release first shipped PR #373?") == "membership"
+    assert search_intent("Is PR #141 contained in release 1.9.0?") == "membership"
+    assert search_intent("Does release 2.2.0 include PR #373?") == "membership"
+    assert search_intent("Is PR #373 in release 2.2.0?") == "membership"
+    assert search_intent("Was PR #373 merged into 2.2.0?") == "membership"
+    # Non-membership change/version edge cases must not false-positive into membership.
     assert search_intent("PR #372 改了什么？") == "change"
+    assert search_intent("PR #408 为什么改发布流程？它实际改了哪个文件？") == "change"
+    assert search_intent("PR #405 移除了哪个 Python 版本？") is None
+    assert search_intent("PR #405 改了哪个 Python 版本支持？") == "change"
+    assert search_intent("PR #405 进入了最低 Python 版本检查，改了哪些文件？") == "change"
+    assert search_intent("PR #405 支持哪个版本的 Python？改了哪些文件？") == "change"
+    assert search_intent("PR #405 升级到了 Neo4j 5.26.0，改了哪些文件？") == "change"
+    assert search_intent("PR #152 随文档版本一起修改了什么？") == "change"
+    assert search_intent("PR #152 在 Python 3.6 版本下包含什么改动？") == "change"
+    assert search_intent("PR #10 提升了 3.5 倍性能，改了哪些文件？") == "change"
     assert search_intent("2.0.1 的实现和架构是怎样的？") is None
+    assert search_intent("为什么 itsdangerous 在 2.2.0 中内置了 encrypted_payload 模块？") is None
+
+
+def test_baseline_twelve_question_routes_unchanged():
+    for number, expected in enumerate(ROUTES, start=1):
+        record = json.loads((FINAL_RECORDS / "records" / f"live-B{number}.json").read_text())
+        assert search_intent(record["question"]) == expected, f"Q{number} route drifted"
+
+
+def test_membership_excludes_branch_tags_and_proves_earliest_official_release():
+    tip_old, tip_new, merge_sha, branch_tip = "1" * 40, "2" * 40, "3" * 40, "4" * 40
+    repo = "demo/library"
+    rel_rows = [
+        dict(
+            tag_name="2.1.2",
+            published_at="2022-03-24T17:00:00Z",
+            draft=False,
+            prerelease=False,
+            html_url=f"https://github.com/{repo}/releases/tag/2.1.2",
+        ),
+        dict(
+            tag_name="2.2.0",
+            published_at="2024-04-16T21:46:38Z",
+            draft=False,
+            prerelease=False,
+            html_url=f"https://github.com/{repo}/releases/tag/2.2.0",
+        ),
+    ]
+
+    def git(args, stdout, idx):
+        return source(
+            "git_output",
+            dict(command=args, returncode=0, stdout=stdout),
+            f"https://github.com/{repo}",
+            idx,
+            args,
+        )
+
+    package = {
+        "manifest": {"repo": repo},
+        "entities": [
+            {"id": "pr373", "type": "PullRequest", "key": 373, "properties": {"number": 373}},
+            {"id": "c_merge", "type": "Commit", "key": merge_sha, "properties": {"sha": merge_sha}},
+            {
+                "id": "rel_branch",
+                "type": "Release",
+                "key": "2.1.x",
+                "properties": {"tag": "2.1.x", "origin": "tag"},
+            },
+            {
+                "id": "rel_220",
+                "type": "Release",
+                "key": "2.2.0",
+                "properties": {"tag": "2.2.0", "origin": "release"},
+            },
+        ],
+        "relations": [
+            {"id": "r1", "type": "MergedAs", "from_id": "pr373", "to_id": "c_merge"},
+            {"id": "r2", "type": "ReachableIn", "from_id": "c_merge", "to_id": "rel_branch"},
+            {"id": "r3", "type": "ReachableIn", "from_id": "c_merge", "to_id": "rel_220"},
+        ],
+        "sources": [
+            source("api_response", rel_rows, f"https://api.github.com/repos/{repo}/releases", 1),
+            git(["git", "rev-parse", "--verify", "refs/tags/2.1.2^{commit}"], tip_old + "\n", 2),
+            git(["git", "rev-parse", "--verify", "refs/tags/2.2.0^{commit}"], tip_new + "\n", 3),
+            git(["git", "rev-parse", "--verify", "refs/tags/2.1.x^{commit}"], branch_tip + "\n", 4),
+            git(["git", "rev-list", tip_old], tip_old + "\n", 5),
+            git(["git", "rev-list", tip_new], tip_new + "\n" + merge_sha + "\n", 6),
+            git(
+                ["git", "show", "-s", "--format=%H%n%P%n%cI%n%B", tip_old],
+                f"{tip_old}\n\n2022-03-24T16:00:00Z\nroot\n",
+                7,
+            ),
+            git(
+                [
+                    "git",
+                    "diff-tree",
+                    "--no-commit-id",
+                    "-r",
+                    "-M",
+                    "--name-status",
+                    "-z",
+                    merge_sha,
+                ],
+                "M\x00src/demo/core.py\x00",
+                8,
+            ),
+        ],
+    }
+    q = "PR #373 最早进入哪个正式 GitHub Release？"
+    intent = search_intent(q)
+    assert intent == "membership"
+    paths = targeted_paths(package, ["pr373"], intent, 3, 50)
+    passages = historical_passages(package, q, intent, paths)
+    titles = [p.get("title") or "" for p in passages]
+    assert any("2.1.2 →" in t and "冻结历史不包含" in t for t in titles)
+    assert any("2.2.0 →" in t and f"包含 {merge_sha}" in t for t in titles)
+    assert all("2.1.x" not in t for t in titles)
+    assert all(p.get("acquisition_source") != "git_diff_lookup" for p in passages)
+
+    # Dual-intent question asking BOTH changed files and specific release membership must include
+    # git diff-tree AND prioritize the asked release ahead of earlier releases.
+    dual_q = "PR #373 改了哪些文件？是否包含在最新正式版 2.2.0 中？"
+    assert search_intent(dual_q) == "membership"
+    dual_passages = historical_passages(package, dual_q, "membership", paths)
+    assert any(
+        p.get("acquisition_source") == "git_diff_lookup" and "src/demo/core.py" in p["quote"]
+        for p in dual_passages
+    )
+    dual_titles = [p.get("title") or "" for p in dual_passages]
+    idx_220 = next(i for i, t in enumerate(dual_titles) if t.startswith("2.2.0 →"))
+    idx_212 = next(i for i, t in enumerate(dual_titles) if t.startswith("2.1.2 →"))
+    assert idx_220 < idx_212
+    rendered = render_context(dual_passages, max_characters=12000)
+    assert any("src/demo/core.py" in f["quote"] for f in rendered["fragments"])
+    assert any("2.2.0 →" in (f.get("title") or "") for f in rendered["fragments"])
+
+
+def test_dual_intent_membership_without_version_preserves_diff_boundary_and_latest():
+    """With 15+ official releases and long bodies/diffs, unversioned dual-intent membership
+    must keep git diff-tree, boundary (prev non-containing + earliest containing), and latest
+    official release ancestry proofs inside the 12,000-character budget."""
+    repo = "demo/manyrel"
+    tags = [f"1.{i}.0" for i in range(15)]
+    tips = [f"{i + 1:040x}" for i in range(15)]
+    sha_mid = "a" * 40
+    sha_latest = "b" * 40
+    sha_unreleased = "c" * 40
+    sha_earliest = "d" * 40
+
+    def git_src(args, stdout, idx):
+        return {
+            "kind": "git_output",
+            "text": json.dumps(
+                {"command": args, "returncode": 0, "stdout": stdout},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            "source_id": f"git-{idx}",
+            "url": f"https://github.com/{repo}",
+            "repo": repo,
+            "git_metadata": {"command": args, "returncode": 0},
+        }
+
+    rel_rows = [
+        {
+            "tag_name": tag,
+            "name": f"Release {tag}",
+            "draft": False,
+            "prerelease": False,
+            "published_at": f"{2023 + (i // 12)}-{(i % 12) + 1:02d}-{(i + 1):02d}T12:00:00Z",
+            "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+            "body": f"Changelog for {tag}: " + ("item " * 25),
+        }
+        for i, tag in enumerate(tags)
+    ]
+
+    sources = [
+        {
+            "kind": "api_response",
+            "text": json.dumps(rel_rows, ensure_ascii=False, indent=2),
+            "source_id": "rel-api",
+            "url": f"https://api.github.com/repos/{repo}/releases",
+            "repo": repo,
+            "git_metadata": None,
+        }
+    ]
+    sid = 1
+    for i, (tag, tip) in enumerate(zip(tags, tips, strict=True)):
+        sources.append(
+            git_src(
+                ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+                tip + "\n",
+                sid,
+            )
+        )
+        sid += 1
+        walk_shas = [tip, sha_earliest]
+        if i >= 10:
+            walk_shas.append(sha_mid)
+        if i >= 14:
+            walk_shas.append(sha_latest)
+        sources.append(git_src(["git", "rev-list", tip], "\n".join(walk_shas) + "\n", sid))
+        sid += 1
+        for commit_sha in walk_shas:
+            sources.append(
+                git_src(
+                    ["git", "show", "-s", "--format=%H%n%P%n%cI%n%B", commit_sha],
+                    f"{commit_sha}\n\n2023-01-01T00:00:00Z\nmsg\n",
+                    sid,
+                )
+            )
+            sid += 1
+
+    pr_specs = [
+        (141, sha_mid, "src/manyrel/mid_feature.py"),
+        (142, sha_latest, "src/manyrel/latest_feature.py"),
+        (143, sha_unreleased, "src/manyrel/unreleased_feature.py"),
+        (144, sha_earliest, "src/manyrel/earliest_feature.py"),
+        (145, None, None),
+    ]
+    entities = [
+        {"id": "iss99", "type": "Issue", "key": 99, "properties": {"number": 99}},
+    ]
+    relations = [
+        {"id": "r_close_99", "type": "Closes", "from_id": "pr141", "to_id": "iss99"},
+    ]
+    sources.append(
+        {
+            "kind": "issue_body",
+            "text": "Detailed issue description. " * 90,
+            "source_id": "iss-99-body",
+            "url": f"https://github.com/{repo}/issues/99",
+            "title": "Issue 99 tracking mid_feature",
+            "repo": repo,
+            "git_metadata": None,
+        }
+    )
+    for pr_num, sha, changed_file in pr_specs:
+        pr_id = f"pr{pr_num}"
+        entities.append(
+            {"id": pr_id, "type": "PullRequest", "key": pr_num, "properties": {"number": pr_num}}
+        )
+        sources.append(
+            {
+                "kind": "pr_body",
+                "text": f"Long PR #{pr_num} body context. " * 80,
+                "source_id": f"pr-{pr_num}-body",
+                "url": f"https://github.com/{repo}/pull/{pr_num}",
+                "title": f"PR {pr_num}",
+                "repo": repo,
+                "git_metadata": None,
+            }
+        )
+        sources.append(
+            {
+                "kind": "api_response",
+                "text": json.dumps(
+                    {
+                        "number": pr_num,
+                        "merge_commit_sha": sha,
+                        "merged": sha is not None,
+                        "merged_at": "2024-01-01T00:00:00Z" if sha else None,
+                    },
+                    indent=2,
+                ),
+                "source_id": f"pr-{pr_num}-api",
+                "url": f"https://api.github.com/repos/{repo}/pulls/{pr_num}",
+                "repo": repo,
+                "git_metadata": None,
+            }
+        )
+        if sha:
+            cid = f"c_{pr_num}"
+            entities.append({"id": cid, "type": "Commit", "key": sha, "properties": {"sha": sha}})
+            relations.append(
+                {"id": f"r_m_{pr_num}", "type": "MergedAs", "from_id": pr_id, "to_id": cid}
+            )
+            diff_lines = [f"M\x00{changed_file}\x00"] + [
+                f"M\x00tests/test_case_{k:02d}.py\x00" for k in range(35)
+            ]
+            sources.append(
+                git_src(
+                    [
+                        "git",
+                        "diff-tree",
+                        "--no-commit-id",
+                        "-r",
+                        "-M",
+                        "--name-status",
+                        "-z",
+                        sha,
+                    ],
+                    "".join(diff_lines),
+                    sid,
+                )
+            )
+            sid += 1
+
+    package = {
+        "manifest": {"repo": repo},
+        "entities": entities,
+        "relations": relations,
+        "sources": sources,
+    }
+
+    def run_case(seed_id, question, *, expect_truncation=True):
+        assert search_intent(question) == "membership"
+        paths = targeted_paths(package, [seed_id], "membership", 3, 50)
+        frags = historical_passages(package, question, "membership", paths)
+        rendered = render_context(frags, max_characters=12000)
+        assert rendered["characters"] <= 12000
+        if expect_truncation:
+            assert rendered["gaps"], "Expected 15-release fixture to exceed 12,000-char budget"
+        return rendered["fragments"]
+
+    # 1. Middle boundary (1.9.0 not containing -> 1.10.0 earliest containing) + latest 1.14.0
+    vis1 = run_case("pr141", "PR #141 改了什么？最早进入哪个正式版？")
+    t1 = [f.get("title") or "" for f in vis1]
+    assert any("src/manyrel/mid_feature.py" in f["quote"] for f in vis1[:4])
+    assert any(t.startswith("1.9.0 →") and "冻结历史不包含" in t for t in t1[:10])
+    assert any(t.startswith("1.10.0 →") and f"包含 {sha_mid}" in t for t in t1[:10])
+    assert any(t.startswith("1.14.0 →") and f"包含 {sha_mid}" in t for t in t1[:10])
+
+    # 2. Entered only the latest (15th) release 1.14.0 (prev non-containing = 1.13.0)
+    vis2 = run_case("pr142", "PR #142 改了哪些文件？最早进了哪个正式版？")
+    t2 = [f.get("title") or "" for f in vis2]
+    assert any("src/manyrel/latest_feature.py" in f["quote"] for f in vis2[:4])
+    assert any(t.startswith("1.13.0 →") and "冻结历史不包含" in t for t in t2[:8])
+    assert any(t.startswith("1.14.0 →") and f"包含 {sha_latest}" in t for t in t2[:8])
+
+    # 3. Unreleased commit (not in any of the 15 official releases)
+    vis3 = run_case("pr143", "PR #143 改了什么？有没有进入正式版？")
+    t3 = [f.get("title") or "" for f in vis3]
+    assert any("src/manyrel/unreleased_feature.py" in f["quote"] for f in vis3[:4])
+    assert any(t.startswith("1.14.0 →") and "冻结历史不包含" in t for t in t3[:6])
+
+    # 4. Contained since earliest release 1.0.0 (no predecessor negative) + latest 1.14.0
+    vis4 = run_case("pr144", "PR #144 改了什么？最早进入哪个正式版？")
+    t4 = [f.get("title") or "" for f in vis4]
+    assert any("src/manyrel/earliest_feature.py" in f["quote"] for f in vis4[:4])
+    assert any(t.startswith("1.0.0 →") and f"包含 {sha_earliest}" in t for t in t4[:8])
+    assert any(t.startswith("1.14.0 →") and f"包含 {sha_earliest}" in t for t in t4[:8])
+
+    # 5. Unmerged PR (no commit) still retains PR API and latest release 1.14.0 metadata
+    vis5 = run_case(
+        "pr145", "PR #145 合并了吗？有没有随正式版发布？", expect_truncation=False
+    )
+    assert any('"merged": false' in f["quote"] for f in vis5[:3])
+    assert any((f.get("title") or "").startswith("1.14.0 ·") for f in vis5[:4])
+
+    # 6. Issue -> PR linked long secondary body cannot crowd out diff or boundary proofs
+    vis6 = run_case("iss99", "Issue #99 改了什么？最早进入哪个正式版？")
+    t6 = [f.get("title") or "" for f in vis6]
+    assert any("src/manyrel/mid_feature.py" in f["quote"] for f in vis6[:4])
+    assert any(t.startswith("1.9.0 →") and "冻结历史不包含" in t for t in t6[:10])
+    assert any(t.startswith("1.10.0 →") and f"包含 {sha_mid}" in t for t in t6[:10])
+    assert any(t.startswith("1.14.0 →") and f"包含 {sha_mid}" in t for t in t6[:10])
+
+    # 7. Natural Chinese/English dual-intent phrasing + non-release version guard
+    vis7 = run_case("pr141", "PR #141 要求 Python 1.0.0 以上，修复了什么？最早进入哪个正式版？")
+    t7 = [f.get("title") or "" for f in vis7]
+    assert any("src/manyrel/mid_feature.py" in f["quote"] for f in vis7[:4])
+    idx_190 = next(i for i, t in enumerate(t7) if t.startswith("1.9.0 →"))
+    assert all(not t.startswith("1.0.0 →") for t in t7[:idx_190])
+    assert search_intent("Python 1.0.0 正式版发布了吗？") is None
+
+    vis8 = run_case("pr141", "What did PR #141 fix and which official release first shipped it?")
+    assert any("src/manyrel/mid_feature.py" in f["quote"] for f in vis8[:4])
+
+
+def test_dual_intent_membership_multi_commit_and_large_diff_tail():
+    """Multi-commit Issue/PR membership with 15 releases and 30+ docs files before src/tests
+    must retain src/tests diff entries plus per-commit boundary & latest ancestry proofs."""
+    repo = "demo/multicomm"
+    tags = [f"1.{i}.0" for i in range(15)]
+    tips = [f"{i + 1:040x}" for i in range(15)]
+    shas = ["1" * 40, "2" * 40, "3" * 40]
+    enter_idx = [3, 8, 12]
+
+    def git_src(args, stdout, idx):
+        return {
+            "kind": "git_output",
+            "text": json.dumps(
+                {"command": args, "returncode": 0, "stdout": stdout},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            "source_id": f"mgit-{idx}",
+            "url": f"https://github.com/{repo}",
+            "repo": repo,
+            "git_metadata": {"command": args, "returncode": 0},
+        }
+
+    rel_rows = [
+        {
+            "tag_name": tag,
+            "name": f"Release {tag}",
+            "draft": False,
+            "prerelease": False,
+            "published_at": f"{2023 + (i // 12)}-{(i % 12) + 1:02d}-{(i + 1):02d}T12:00:00Z",
+            "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+            "body": f"Changelog for {tag}: " + ("entry " * 25),
+        }
+        for i, tag in enumerate(tags)
+    ]
+    sources = [
+        {
+            "kind": "api_response",
+            "text": json.dumps(rel_rows, ensure_ascii=False, indent=2),
+            "source_id": "mrel-api",
+            "url": f"https://api.github.com/repos/{repo}/releases",
+            "repo": repo,
+            "git_metadata": None,
+        }
+    ]
+    sid = 1
+    for i, (tag, tip) in enumerate(zip(tags, tips, strict=True)):
+        sources.append(
+            git_src(
+                ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+                tip + "\n",
+                sid,
+            )
+        )
+        sid += 1
+        walk = [tip] + [s for s, ei in zip(shas, enter_idx, strict=True) if i >= ei]
+        sources.append(git_src(["git", "rev-list", tip], "\n".join(walk) + "\n", sid))
+        sid += 1
+        for h in walk:
+            sources.append(
+                git_src(
+                    ["git", "show", "-s", "--format=%H%n%P%n%cI%n%B", h],
+                    f"{h}\n\n2023-01-01T00:00:00Z\nmsg\n",
+                    sid,
+                )
+            )
+            sid += 1
+
+    entities = [{"id": "iss1", "type": "Issue", "key": 1, "properties": {"number": 1}}]
+    relations = []
+    sources.append(
+        {
+            "kind": "issue_body",
+            "text": "Detailed multi-PR issue background.\n" * 60,
+            "source_id": "miss-1-body",
+            "url": f"https://github.com/{repo}/issues/1",
+            "title": "Issue 1",
+            "repo": repo,
+            "git_metadata": None,
+        }
+    )
+    for k, sha in enumerate(shas, start=10):
+        pid, cid = f"pr{k}", f"c{k}"
+        entities.extend(
+            [
+                {"id": pid, "type": "PullRequest", "key": k, "properties": {"number": k}},
+                {"id": cid, "type": "Commit", "key": sha, "properties": {"sha": sha}},
+            ]
+        )
+        relations.extend(
+            [
+                {"id": f"rc{k}", "type": "Closes", "from_id": pid, "to_id": "iss1"},
+                {"id": f"rm{k}", "type": "MergedAs", "from_id": pid, "to_id": cid},
+            ]
+        )
+        sources.append(
+            {
+                "kind": "pr_body",
+                "text": f"Long PR #{k} discussion text.\n" * 80,
+                "source_id": f"mpr-{k}-body",
+                "url": f"https://github.com/{repo}/pull/{k}",
+                "title": f"PR {k}",
+                "repo": repo,
+                "git_metadata": None,
+            }
+        )
+        sources.append(
+            {
+                "kind": "api_response",
+                "text": json.dumps(
+                    {
+                        "number": k,
+                        "merge_commit_sha": sha,
+                        "merged": True,
+                        "merged_at": "2024-01-01T00:00:00Z",
+                    },
+                    indent=2,
+                ),
+                "source_id": f"mpr-{k}-api",
+                "url": f"https://api.github.com/repos/{repo}/pulls/{k}",
+                "repo": repo,
+                "git_metadata": None,
+            }
+        )
+        # 30 docs entries alphabetically ahead of src/ and tests/ to force diff tail truncation
+        diff = "".join(
+            [f"M\x00docs/guide_{j:02d}.rst\x00" for j in range(30)]
+            + [f"M\x00src/multicomm/mod_{k}.py\x00", f"M\x00tests/test_{k}.py\x00"]
+        )
+        sources.append(
+            git_src(
+                ["git", "diff-tree", "--no-commit-id", "-r", "-M", "--name-status", "-z", sha],
+                diff,
+                sid,
+            )
+        )
+        sid += 1
+
+    pkg = {
+        "manifest": {"repo": repo},
+        "entities": entities,
+        "relations": relations,
+        "sources": sources,
+    }
+    for seed_ids, question in [
+        (["iss1"], "Issue #1 改了什么？最早进入哪个正式版？"),
+        (["pr10", "pr11", "pr12"], "PR #10、PR #11、PR #12 分别实现了什么？最早进入哪个正式版？"),
+    ]:
+        assert search_intent(question) == "membership"
+        paths = targeted_paths(pkg, seed_ids, "membership", 3, 50)
+        frags = historical_passages(pkg, question, "membership", paths)
+        rendered = render_context(frags, max_characters=12000)
+        assert rendered["characters"] <= 12000 and rendered["gaps"]
+        vis = rendered["fragments"]
+        titles = [f.get("title") or "" for f in vis]
+        quotes = "\n".join(f["quote"] for f in vis)
+        for idx_s, (sha, ei) in enumerate(zip(shas, enter_idx, strict=True)):
+            k = 10 + idx_s
+            assert f"src/multicomm/mod_{k}.py" in quotes
+            assert f"tests/test_{k}.py" in quotes
+            assert any(
+                t.startswith(f"1.{ei - 1}.0 →") and "冻结历史不包含" in t and sha in t
+                for t in titles
+            )
+            assert any(t.startswith(f"1.{ei}.0 →") and f"包含 {sha}" in t for t in titles)
+            assert any(t.startswith("1.14.0 →") and f"包含 {sha}" in t for t in titles)
 
 
 def source(kind, data, url, index, command=None):
@@ -183,13 +743,16 @@ CASES = (
 
 
 @pytest.fixture(scope="module")
-def frozen_regression():
+def frozen_regression(tmp_path_factory):
     path = os.environ.get("HISTORYKG_REGRESSION_CONFIG")
     if not path:
         pytest.skip("Requires the isolated frozen Neo4j and SQLite regression instance")
     project = json.loads(Path(path).read_text())
     dataset = Path(project["dataset_dir"])
-    cfg = {**query_config(project), "query_output_root": dataset.parent / "test-queries"}
+    output_root = Path(
+        project.get("query_output_root") or tmp_path_factory.mktemp("test-queries")
+    )
+    cfg = {**query_config(project), "query_output_root": output_root}
     return json.loads((dataset / "manifest.json").read_text())["dataset_id"], cfg
 
 
@@ -243,6 +806,45 @@ def test_twelve_questions_offline_regression(frozen_regression, arm, number):
             continue
         assert any(row["source_id"] == old["source_id"] and
                    row["start"] <= old["start"] < old["end"] <= row["end"] for row in visible)
+
+
+def test_dual_intent_membership_offline_regression(frozen_regression):
+    """Verify U6 and unversioned dual-intent membership end-to-end on frozen ItsDangerous."""
+    p_u6, vis_u6 = _prepared(
+        frozen_regression,
+        "PR #373 改了什么？最早进入哪个正式 GitHub Release？",
+        "B",
+    )
+    assert p_u6["search_intent"] == "membership"
+    titles_u6 = [f.get("title") or "" for f in vis_u6]
+    assert any("src/itsdangerous/" in f["quote"] for f in vis_u6[:4])
+    assert any(t.startswith("2.1.2 →") and "冻结历史不包含" in t for t in titles_u6[:8])
+    assert any(t.startswith("2.2.0 →") and "包含 bc88e945" in t for t in titles_u6[:8])
+
+    p_unrel, vis_unrel = _prepared(
+        frozen_regression,
+        "PR #408 改了什么？有没有进入正式版？",
+        "B",
+    )
+    assert p_unrel["search_intent"] == "membership"
+    titles_unrel = [f.get("title") or "" for f in vis_unrel]
+    assert any(".github/workflows/publish.yaml" in f["quote"] for f in vis_unrel[:4])
+    assert any(t.startswith("2.2.0 →") and "冻结历史不包含" in t for t in titles_unrel[:6])
+
+    # Large-diff PR #369 (1,389-char diff-tree JSON): must preserve tail src/ & tests/ files
+    # together with 2.1.2/2.2.0 boundary proofs.
+    p_big, vis_big = _prepared(
+        frozen_regression,
+        "PR #369 实现了什么？最早进入哪个正式版？",
+        "B",
+    )
+    assert p_big["search_intent"] == "membership"
+    quotes_big = "\n".join(f["quote"] for f in vis_big[:4])
+    titles_big = [f.get("title") or "" for f in vis_big]
+    assert "src/itsdangerous/timed.py" in quotes_big
+    assert "tests/test_itsdangerous/test_serializer.py" in quotes_big
+    assert any(t.startswith("2.1.2 →") and "冻结历史不包含" in t for t in titles_big[:8])
+    assert any(t.startswith("2.2.0 →") and "包含 05c805fc" in t for t in titles_big[:8])
 
 
 def test_prerelease_end_to_end_citations_from_query_entry(frozen_regression):

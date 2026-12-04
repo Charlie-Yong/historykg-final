@@ -74,3 +74,27 @@ def test_final_candidate_and_final_status_validation():
         presentation_for_status("final_candidate", Path("missing.pptx"))
     with pytest.raises(ValueError, match="最终PDF报告存在"):
         report_for_status("final_candidate", Path("missing.pdf"))
+
+
+def test_course_package_readme_uses_source_install_dir_and_report_is_clean():
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "demo/final/ItsDangerous-操作与讲稿.md").read_text(encoding="utf-8")
+    assert "(cd source && ../.venv/bin/python -m pip install -r requirements.txt)" in readme
+    assert "pip install -r source/requirements.txt" not in readme
+
+    report = (root / "reports/itsdangerous_final.md").read_text(encoding="utf-8")
+    assert "$" not in report and "\\mathcal" not in report
+    assert ".local/" not in report
+    table_nums = re.findall(r"^\*\*表 (\d+)：", report, re.M)
+    assert table_nums == [str(i) for i in range(1, 10)]
+
+    for rel in (
+        "README.md",
+        "AGENTS.md",
+        "demo/final/材料说明.md",
+        "demo/final/ItsDangerous-操作与讲稿.md",
+    ):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "v11" in text and "v10" not in text, f"Stale version reference in {rel}"

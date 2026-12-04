@@ -34,7 +34,7 @@ REALNAME_MATERIAL_MEMBERS = {
 
 
 def _scan_realname_archive(archive_path: Path, roster: list[dict]) -> dict:
-    """Verify source/frozen/other files stay privacy-clean while 3 materials include all 6 real members."""
+    """Ensure non-material files stay privacy-clean and 3 materials include all 6 real members."""
     from tools.check_public_privacy import _texts
 
     with ZipFile(archive_path) as archive:
@@ -63,7 +63,9 @@ def _scan_realname_archive(archive_path: Path, roster: list[dict]) -> dict:
             if m["name"] not in joined or m["student_id"] not in joined
         ]
         if missing:
-            errors.append({"file": filename, "reason": f"missing_realname_members:{','.join(missing)}"})
+            errors.append(
+                {"file": filename, "reason": f"missing_realname_members:{','.join(missing)}"}
+            )
     return {
         "passed": not errors,
         "member_roster_checked": True,
@@ -72,8 +74,19 @@ def _scan_realname_archive(archive_path: Path, roster: list[dict]) -> dict:
     }
 
 
-def build(dataset, out, replay, *, report_md=None, report_pdf=None, deck=None,
-          require_roster=True, package_status=CANDIDATE, realname_course=False):
+def build(
+    dataset,
+    out,
+    replay,
+    *,
+    report_md=None,
+    report_pdf=None,
+    deck=None,
+    roster_path=None,
+    require_roster=True,
+    package_status=CANDIDATE,
+    realname_course=False,
+):
     if realname_course:
         package_status = REALNAME_COURSE
         require_roster = True
@@ -82,14 +95,24 @@ def build(dataset, out, replay, *, report_md=None, report_pdf=None, deck=None,
     if package_status == REALNAME_COURSE and not realname_course:
         realname_course = True
         require_roster = True
-    roster_path = ROOT / ".local/member-privacy-roster.json"
+    roster_path = Path(roster_path) if roster_path else ROOT / ".local/member-privacy-roster.json"
     roster = load_roster(roster_path)
     roster_raw = read_json(roster_path) if roster_path.is_file() else {}
     if require_roster and roster is None:
         raise ValueError("成员信息未核验（未加载私有名单）")
-    if realname_course:
-        if not isinstance(roster_raw, dict) or not roster_raw.get("confirmed_for_course_submission"):
-            raise ValueError("课程实名提交版要求 .local/member-privacy-roster.json 中 confirmed_for_course_submission=true")
+    if realname_course and (
+        not isinstance(roster_raw, dict) or not roster_raw.get("confirmed_for_course_submission")
+    ):
+        raise ValueError(
+            "课程实名提交版要求私有名单中 confirmed_for_course_submission=true"
+        )
+    readme_path = FINAL / "ItsDangerous-操作与讲稿.md"
+    readme_text = readme_path.read_text(encoding="utf-8")
+    if "pip install -r source/requirements.txt" in readme_text or (
+        "(cd source && ../.venv/bin/python -m pip install -r requirements.txt)"
+        not in readme_text
+    ):
+        raise ValueError("包内 README 安装命令须在 source/ 目录下安装 requirements.txt")
     validated = validate_dataset(dataset)
     if validated["status"] != "ok":
         raise ValueError("Frozen dataset validation failed")
@@ -100,9 +123,19 @@ def build(dataset, out, replay, *, report_md=None, report_pdf=None, deck=None,
                      "portable-rehearsal.json", "retrieval-recheck.json"):
         if not (EXPERIMENT / filename).is_file():
             raise ValueError(f"Missing accepted experiment receipt: {filename}")
-    default_deck = FINAL / ("ItsDangerous-期末汇报_实名提交版.pptx" if realname_course else "ItsDangerous-期末汇报.pptx")
-    default_pdf = ROOT / ("output/pdf/ItsDangerous-技术报告_实名提交版.pdf" if realname_course else "output/pdf/ItsDangerous-技术报告.pdf")
-    default_md = ROOT / ("reports/itsdangerous_final_实名提交版.md" if realname_course else "reports/itsdangerous_final.md")
+    default_deck = FINAL / (
+        "ItsDangerous-期末汇报_实名提交版.pptx" if realname_course else "ItsDangerous-期末汇报.pptx"
+    )
+    default_pdf = ROOT / (
+        "output/pdf/ItsDangerous-技术报告_实名提交版.pdf"
+        if realname_course
+        else "output/pdf/ItsDangerous-技术报告.pdf"
+    )
+    default_md = ROOT / (
+        "reports/itsdangerous_final_实名提交版.md"
+        if realname_course
+        else "reports/itsdangerous_final.md"
+    )
     public = {
         "README.md": FINAL / "ItsDangerous-操作与讲稿.md",
         "materials/ItsDangerous-期末汇报.pptx": deck or default_deck,
@@ -182,7 +215,11 @@ def build(dataset, out, replay, *, report_md=None, report_pdf=None, deck=None,
             hashlib.sha256(archive.read(name)).hexdigest() != h for name, h in hashes.items()
         ):
             raise ValueError("Package digest verification failed")
-    scan_result = _scan_realname_archive(temporary, roster) if realname_course else scan_zip(temporary, roster=roster)
+    scan_result = (
+        _scan_realname_archive(temporary, roster)
+        if realname_course
+        else scan_zip(temporary, roster=roster)
+    )
     if not scan_result["passed"]:
         raise ValueError(json.dumps(scan_result["errors"], ensure_ascii=False))
     if not scan_result["member_roster_checked"]:
@@ -201,16 +238,32 @@ def main():
     parser.add_argument("--report-md", type=Path)
     parser.add_argument("--report-pdf", type=Path)
     parser.add_argument("--deck", type=Path)
-    parser.add_argument("--package-status", choices=(CANDIDATE, REHEARSAL, REALNAME_COURSE), default=CANDIDATE)
-    parser.add_argument("--realname-course", action="store_true",
-                        help="Build local-only real-name course submission package (must stay outside public git).")
+    parser.add_argument("--roster", type=Path)
+    parser.add_argument(
+        "--package-status",
+        choices=(CANDIDATE, REHEARSAL, REALNAME_COURSE),
+        default=CANDIDATE,
+    )
+    parser.add_argument(
+        "--realname-course",
+        action="store_true",
+        help="Build local-only real-name course submission package (must stay outside public git).",
+    )
     parser.add_argument("--require-roster", action="store_true", default=True)
     parser.add_argument("--allow-missing-roster", action="store_true")
     args = parser.parse_args()
-    build(args.dataset.resolve(strict=True), args.out, args.replay.resolve(strict=True),
-          report_md=args.report_md, report_pdf=args.report_pdf, deck=args.deck,
-          require_roster=args.require_roster and not args.allow_missing_roster,
-          package_status=args.package_status, realname_course=args.realname_course)
+    build(
+        args.dataset.resolve(strict=True),
+        args.out,
+        args.replay.resolve(strict=True),
+        report_md=args.report_md,
+        report_pdf=args.report_pdf,
+        deck=args.deck,
+        roster_path=args.roster,
+        require_roster=args.require_roster and not args.allow_missing_roster,
+        package_status=args.package_status,
+        realname_course=args.realname_course,
+    )
 
 
 if __name__ == "__main__":

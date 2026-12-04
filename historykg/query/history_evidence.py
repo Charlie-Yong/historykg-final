@@ -22,15 +22,47 @@ SNAPSHOT = re.compile(
     r"(?:冻结默认分支|冻结快照|snapshot(?:\s+(?:sha|commit))?)\s*[:：=]?\s*[a-f0-9]{7,40}\b", re.I
 )
 RELEASE = re.compile(r"发布|发行|\brelease\b", re.I)
-RELEASE_DATE = re.compile(r"(?:哪天|哪一天|什么时候|几号)(?:正式)?(?:出|上线)|哪天出的")
+RELEASE_DATE = re.compile(
+    r"(?:哪天|哪一天|什么时候|几号|何时)(?:正式)?(?:出|上线|发(?:出来)?)|哪天出的"
+)
+_NON_RELEASE_VERSION = re.compile(
+    r"(?:python|py|neo4j|sqlite|postgres(?:ql)?|node(?:\.?js)?|java|jdk|pytest|"
+    r"pip|tls|http|ssl|sha|unicode|utf|rfc|pep)"
+    r"\s*(?:>=|<=|==|!=|[><])?\s*v?\d+(?:\.\d+)*|"
+    r"(?:python|py|文档|依赖|协议|规范|接口|数据|契约|语言|环境|系统|运行时)\s*版本|"
+    r"版本的\s*(?:python|py|文档|依赖|协议|规范|接口|语言|环境|系统)",
+    re.I,
+)
+_RELEASE_VER = (
+    r"(?<![\w.])v?\d+\.\d+(?:\.\d+)?(?:[-.]?(?:rc|a|b)\d+)?"
+    r"(?![a-zA-Z0-9.%倍秒万元分]|ms\b|s\b|mb\b|gb\b|mib\b|gib\b)"
+)
 RELEASE_MEMBERSHIP = re.compile(
-    r"(?:随|进入?|包含于|纳入|进了|收录于).{0,14}(?:正式)?版|"
-    r"(?:哪个|哪一?个?)(?:正式)?版|(?:随|正式版).{0,16}发布|"
-    r"(?:included in|first shipped in|released in)", re.I,
+    r"(?:随|进入?|包含[于在]|纳入|进了|收录[于在]|收进|合[进入]|合并[到进入]|打进|发[进到]).{0,32}"
+    r"(?:(?:正式|官方)?(?:\s*GitHub)?\s*(?:正式版|版本?|releases?\b)|"
+    + _RELEASE_VER
+    + r")|"
+    r"(?:哪个|哪一?个?)(?:正式|官方)?(?:\s*GitHub)?\s*(?:正式版|版本?|releases?\b)|"
+    r"(?:随|正式(?:版|(?:\s*GitHub)?\s*releases?\b)).{0,16}发布|"
+    r"(?:(?:正式|官方)?(?:\s*GitHub)?\s*(?:正式版|releases?\b)|"
+    + _RELEASE_VER
+    + r"(?:\s*正式版)?)"
+    r".{0,12}(?:(?:是否|有没有|有无)?(?:已(?:经)?)?(?:包含|收录|合[进入]|纳入)(?:了)?|"
+    r"(?:里|中)(?:是否|有没有|有无)(?:已(?:经)?)?(?:包含|收录|合[进入]|纳入)?)"
+    r"\s*(?:PR|Issue|#|该|这|它)|"
+    r"(?:included in|first shipped in|released in|shipped in|contained in|"
+    r"\bin\s+(?:(?:official|github)\s+){0,2}releases?\b|"
+    r"\b(?:merged|landed)\s+into\s+(?:(?:official|github)\s+)?(?:releases?\s+)?"
+    r"(?:v?\d+\.\d+|releases?\b)|"
+    r"\b(?:releases?\s+(?:v?\d+\.\d+\S*\s+)?|v?\d+\.\d+(?:\.\d+)?\s+)"
+    r"(?:includes?|contains?|ships?|has)\b|"
+    r"\bwhich\s+(?:official\s+)?(?:github\s+)?releases?\b)",
+    re.I,
 )
 RELEASE_IDENTITY = re.compile(
-    r"(?:是|属于)(?:不是|否(?:为)?|不是)?(?:正式版|候选版|预发布版)|"
-    r"(?:is|was).{0,12}(?:pre[- ]?release|release candidate)", re.I,
+    r"(?:是|属于|算)(?:不是|否(?:为)?)?(?:一个)?(?:正式版|候选版|预发布版?)|"
+    r"(?:is|was).{0,12}(?:pre[- ]?release|release candidate)",
+    re.I,
 )
 DECISION_INTENT = re.compile(
     r"为什么|为何|决定|决策|权衡|拒绝|弃用|移除|改用|替代|"
@@ -38,6 +70,15 @@ DECISION_INTENT = re.compile(
 )
 TRACE = re.compile(
     r"为什么|改[动了]|修改|追溯|落实|合并|重构|变更|改过|源[码文]|测试|why|change|merge|trace|implement|diff",
+    re.I,
+)
+CHANGE_DETAIL = re.compile(
+    r"改[动了]|修改|改过|变更|什么文件|哪些文件|差异|文件列表|"
+    r"实现了?什么|修复了?什么|做了?什么|干了?什么|重构了?什么|新增了?什么|添加了?什么|"
+    r"移除了?什么|删除了?什么|涉及(?:什么|哪些)?(?:源码|源文件|文件|模块|测试|代码)|"
+    r"源[码文]|测试文件|"
+    r"\b(?:diff|files?|changed?|modif\w*|refactor\w*|touch(?:ed|es)?)\b|"
+    r"\bwhat\s+(?:did|does)\b.{0,32}\b(?:do|fix|implement|add|remove|change|modify|touch)\b",
     re.I,
 )
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -50,14 +91,19 @@ CUTOFF = re.compile(
 CLOSURE = re.compile(r"关闭|关掉|\bclos(?:e[sd]?|ing)\b", re.I)
 
 
+def _is_release_membership_question(question):
+    cleaned = _NON_RELEASE_VERSION.sub(" ", question)
+    return bool(RELEASE_MEMBERSHIP.search(cleaned))
+
+
 def search_intent(question):
     if NUMBER.search(question):
-        if RELEASE_MEMBERSHIP.search(question):
+        if _is_release_membership_question(question):
             return "membership"
         if TRACE.search(question):
             return "change"
         return None
-    if VERSION.search(question):
+    if VERSION.search(_NON_RELEASE_VERSION.sub(" ", question)):
         if (
             RELEASE.search(question)
             or RELEASE_DATE.search(question)
@@ -294,8 +340,7 @@ def targeted_paths(package, identities, intent, depth, limit):
     return paths[:limit]
 
 
-def ancestry_fragments(sources, releases, merge_sha):
-    """Check each frozen single-tag walk. Prove negative walks closed with parent records."""
+def _index_git_ancestry(sources):
     tips, walks, parents = {}, {}, {}
     for source in sources:
         meta = source.get("git_metadata") or {}
@@ -312,31 +357,45 @@ def ancestry_fragments(sources, releases, merge_sha):
             lines = json.loads(source["text"])["stdout"].splitlines()
             if len(lines) >= 2 and lines[0] == cmd[-1]:
                 parents[cmd[-1]] = lines[1].split()
+    return tips, walks, parents
+
+
+def _ancestry_record(index_data, row, merge_sha):
+    tips, walks, parents = index_data
+    tag = row["tag_name"]
+    tip = tips.get(tag)
+    walk = walks.get(tip)
+    if walk is None:
+        return None
+    shas = set(json.loads(walk["text"])["stdout"].splitlines())
+    if tip not in shas or not all(SHA.fullmatch(h) for h in shas):
+        return None
+    contains = merge_sha in shas
+    if contains:
+        verdict = "包含"
+        start = walk["text"].index(merge_sha, walk["text"].index('"stdout"'))
+        end = start + len(merge_sha)
+    else:
+        closed = all(h in parents and all(p in shas for p in parents[h]) for h in shas)
+        verdict = (
+            "冻结历史不包含（已逐项核对所列提交的父记录）"
+            if closed
+            else "在已存历史中未找到，完整性未确认"
+        )
+        start = walk["text"].index('"rev-list"')
+        end = walk["text"].index("]", start) + 1
+    title = f"{tag} → {tip}，单标签 git rev-list 共 {len(shas)} 项；{verdict} {merge_sha}"
+    url = f"https://github.com/{walk['repo']}/compare/{merge_sha}...{quote(tag, safe='')}"
+    return contains, fragment(walk, start, end, title, url)
+
+
+def ancestry_fragments(sources, releases, merge_sha):
+    """Check each frozen single-tag walk. Prove negative walks closed with parent records."""
+    index_data = _index_git_ancestry(sources)
     for row, *_ in releases:
-        tag = row["tag_name"]
-        tip = tips.get(tag)
-        walk = walks.get(tip)
-        if walk is None:
-            continue
-        shas = set(json.loads(walk["text"])["stdout"].splitlines())
-        if tip not in shas or not all(SHA.fullmatch(h) for h in shas):
-            continue
-        if merge_sha in shas:
-            verdict = "包含"
-            start = walk["text"].index(merge_sha, walk["text"].index('"stdout"'))
-            end = start + len(merge_sha)
-        else:
-            closed = all(h in parents and all(p in shas for p in parents[h]) for h in shas)
-            verdict = (
-                "冻结历史不包含（已逐项核对所列提交的父记录）"
-                if closed
-                else "在已存历史中未找到，完整性未确认"
-            )
-            start = walk["text"].index('"rev-list"')
-            end = walk["text"].index("]", start) + 1
-        title = f"{tag} → {tip}，单标签 git rev-list 共 {len(shas)} 项；{verdict} {merge_sha}"
-        url = f"https://github.com/{walk['repo']}/compare/{merge_sha}...{quote(tag, safe='')}"
-        yield fragment(walk, start, end, title, url)
+        record = _ancestry_record(index_data, row, merge_sha)
+        if record is not None:
+            yield record[1]
 
 
 def historical_passages(package, question, intent, paths):
@@ -361,7 +420,10 @@ def historical_passages(package, question, intent, paths):
     if cutoff_value and len(cutoff_value) == 10:
         cutoff_value += "T23:59:59.999999Z"
     cutoff = instant(cutoff_value)
-    tags = {v.lower().removeprefix("v") for v in VERSION.findall(question)}
+    tags = {
+        v.lower().removeprefix("v")
+        for v in VERSION.findall(_NON_RELEASE_VERSION.sub(" ", question))
+    }
     releases = []
     fragments = []
     if intent in {"release", "membership"}:
@@ -378,13 +440,14 @@ def historical_passages(package, question, intent, paths):
             ):
                 continue
             releases.append(rec)
-        releases.sort(key=lambda rec: rec[0]["published_at"])
+        releases.sort(key=lambda rec: (instant(rec[0]["published_at"]), rec[0]["tag_name"]))
         if intent == "release":
             if releases:
                 return [release_fragment(*r, compact=False) for r in releases]
             official = sorted(
                 (r for r in records if not r[0].get("prerelease")),
-                key=lambda rec: rec[0]["published_at"], reverse=True,
+                key=lambda rec: (instant(rec[0]["published_at"]), rec[0]["tag_name"]),
+                reverse=True,
             )
             excerpts = [release_fragment(*r, compact=True) for r in official[:7]]
             if excerpts:
@@ -396,15 +459,24 @@ def historical_passages(package, question, intent, paths):
                     f"所问版本在已冻结记录中未找到。{excerpts[0]['title']}"
                 )
             return excerpts
+    primary_pr_api = []
+    secondary_pr_api = []
+    primary_body_frags = []
+    secondary_body_frags = []
     for source in sources:
         if (
             source["kind"] in {"issue_body", "pr_body"}
             and source["url"].rsplit("/", 1)[-1] in numbers | graph_prs
         ):
             if source["text"] and intent != "decision":
-                fragments.append(
-                    fragment(source, 0, min(1500, len(source["text"])), source.get("title"))
-                )
+                item = fragment(source, 0, min(1500, len(source["text"])), source.get("title"))
+                if intent == "membership":
+                    if source["url"].rsplit("/", 1)[-1] in numbers:
+                        primary_body_frags.append(item)
+                    else:
+                        secondary_body_frags.append(item)
+                else:
+                    fragments.append(item)
         if source["kind"] != "api_response" or not source["url"].startswith(base + "/pulls/"):
             continue
         number = source["url"][len(base + "/pulls/") :]
@@ -418,14 +490,17 @@ def historical_passages(package, question, intent, paths):
         )
         if block:
             # Include PR number in the GitHub endpoint and both merge fields in one quote.
-            fragments.append(
-                {**fragment(source, *block.span()), "acquisition_source": "pr_api_lookup"}
-            )
-    if intent == "membership":
-        fragments.extend(release_fragment(*rec, compact=True) for rec in releases)
-        for sha in sorted(commits):
-            fragments.extend(ancestry_fragments(sources, releases, sha))
-    else:
+            item = {**fragment(source, *block.span()), "acquisition_source": "pr_api_lookup"}
+            if intent == "membership":
+                if number in numbers:
+                    primary_pr_api.append(item)
+                else:
+                    secondary_pr_api.append(item)
+            else:
+                fragments.append(item)
+
+    def _diff_fragments(max_chars=3200):
+        matched_sources = []
         for source in sources:
             meta = source.get("git_metadata") or {}
             cmd = meta.get("command", [])
@@ -435,21 +510,126 @@ def historical_passages(package, question, intent, paths):
                 and cmd[-1] in commits
                 and meta.get("returncode") == 0
             ):
-                url = f"https://github.com/{repo}/commit/{cmd[-1]}"
-                title = f"文件变更 A 新增 / M 修改 / D 删除 / R 重命名 · {url}"
-                raw = source["text"]
-                fragments.append({**fragment(source, 0, min(3200, len(raw)), title, url),
-                                  "acquisition_source": "git_diff_lookup"})
-                if len(raw) > 3200:
-                    for pattern in (r"(?:src/|lib/)[^\s\\]+", r"(?:tests?/|test_)[^\s\\]+"):
-                        match = re.search(pattern, raw[3200:])
-                        if match:
-                            at = 3200 + match.start()
-                            fragments.append(
-                                fragment(
-                                    source, max(0, at - 40), min(len(raw), at + 350), title, url
-                                )
-                            )
+                matched_sources.append((cmd[-1], source))
+        matched_sources.sort(key=lambda item: (item[0], item[1].get("source_id", "")))
+        diff_frags = []
+        tail_span = 350 if max_chars >= 1200 else 260
+        for sha, source in matched_sources:
+            url = f"https://github.com/{repo}/commit/{sha}"
+            title = f"文件变更 A 新增 / M 修改 / D 删除 / R 重命名 · {url}"
+            raw = source["text"]
+            diff_frags.append({
+                **fragment(source, 0, min(max_chars, len(raw)), title, url),
+                "acquisition_source": "git_diff_lookup",
+            })
+            if len(raw) > max_chars:
+                covered_end = max_chars
+                for pattern in (r"(?:src/|lib/)[^\s\\]+", r"(?:tests?/|test_)[^\s\\]+"):
+                    if re.search(pattern, raw[max_chars:covered_end]):
+                        continue
+                    match = re.search(pattern, raw[covered_end:])
+                    if match:
+                        at = covered_end + match.start()
+                        win_start = max(0, at - 40)
+                        win_end = min(len(raw), at + tail_span)
+                        diff_frags.append({
+                            **fragment(source, win_start, win_end, title, url),
+                            "acquisition_source": "git_diff_lookup",
+                        })
+                        covered_end = max(covered_end, win_end)
+        return diff_frags
+
+    if intent == "membership":
+        fragments.extend(primary_pr_api)
+        fragments.extend(secondary_pr_api)
+        if commits and CHANGE_DETAIL.search(question):
+            diff_max = 1600 if len(commits) == 1 else max(500, 1800 // len(commits))
+            fragments.extend(_diff_fragments(max_chars=diff_max))
+        sorted_commits = sorted(commits)
+        priority_ancestry: dict[int, list[dict]] = {}
+        secondary_ancestry: dict[int, list[dict]] = {}
+        priority_indices: list[int] = []
+
+        def _add_priority(idx: int) -> None:
+            if 0 <= idx < len(releases) and idx not in priority_indices:
+                priority_indices.append(idx)
+
+        asked_indices: list[int] = []
+        for idx, rec in enumerate(releases):
+            if rec[0]["tag_name"].lower().removeprefix("v") in tags:
+                asked_indices.append(idx)
+                _add_priority(idx)
+
+        latest_idx = len(releases) - 1 if releases else None
+        if sorted_commits and releases:
+            index_data = _index_git_ancestry(sources)
+            for sha in sorted_commits:
+                status_by_idx: dict[int, bool] = {}
+                frags_by_idx: dict[int, dict] = {}
+                for idx, rec in enumerate(releases):
+                    record = _ancestry_record(index_data, rec[0], sha)
+                    if record is None:
+                        continue
+                    contains, frag = record
+                    status_by_idx[idx] = contains
+                    frags_by_idx[idx] = frag
+                commit_targets: set[int] = set(asked_indices)
+                first_pos = next(
+                    (i for i in range(len(releases)) if status_by_idx.get(i) is True),
+                    None,
+                )
+                if first_pos is not None:
+                    prev_neg = next(
+                        (
+                            i
+                            for i in range(first_pos - 1, -1, -1)
+                            if status_by_idx.get(i) is False
+                        ),
+                        None,
+                    )
+                    if prev_neg is not None:
+                        _add_priority(prev_neg)
+                        commit_targets.add(prev_neg)
+                    _add_priority(first_pos)
+                    commit_targets.add(first_pos)
+                else:
+                    last_neg = next(
+                        (
+                            i
+                            for i in range(len(releases) - 1, -1, -1)
+                            if status_by_idx.get(i) is False
+                        ),
+                        None,
+                    )
+                    if last_neg is not None:
+                        _add_priority(last_neg)
+                        commit_targets.add(last_neg)
+                if latest_idx is not None:
+                    commit_targets.add(latest_idx)
+                for idx, frag in frags_by_idx.items():
+                    if idx in commit_targets:
+                        priority_ancestry.setdefault(idx, []).append(frag)
+                    else:
+                        secondary_ancestry.setdefault(idx, []).append(frag)
+
+        if latest_idx is not None:
+            _add_priority(latest_idx)
+
+        priority_set = set(priority_indices)
+        for idx in priority_indices:
+            fragments.append(release_fragment(*releases[idx], compact=True))
+            fragments.extend(priority_ancestry.get(idx, ()))
+        fragments.extend(primary_body_frags)
+        fragments.extend(secondary_body_frags)
+        remaining_indices = [idx for idx in range(len(releases)) if idx not in priority_set]
+        for idx in remaining_indices:
+            fragments.append(release_fragment(*releases[idx], compact=True))
+        for idx in priority_indices:
+            fragments.extend(secondary_ancestry.get(idx, ()))
+        for idx in remaining_indices:
+            fragments.extend(secondary_ancestry.get(idx, ()))
+    else:
+        fragments.extend(_diff_fragments(max_chars=3200))
     return fragments
 
 
