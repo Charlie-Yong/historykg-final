@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import re
 import sqlite3
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 from sqlalchemy import Column, MetaData, String, Table, Text, select, text
@@ -196,11 +198,13 @@ def fetch_frozen_sources(
     ids: list[str] | None = None,
     kinds: list[str] | None = None,
     url_prefixes: list[str] | None = None,
+    urls: list[str] | None = None,
     origin_keys: list[str] | None = None,
 ) -> list[dict]:
     parsed = make_url(scoped_url)
     if parsed.get_backend_name() == "sqlite" and parsed.database:
-        with sqlite3.connect(parsed.database) as conn:
+        with closing(sqlite3.connect(Path(parsed.database).resolve().as_uri() + "?mode=ro",
+                                     uri=True)) as conn:
             if ids is not None:
                 if not ids:
                     return []
@@ -257,6 +261,13 @@ def fetch_frozen_sources(
                         [p + "%" for p in url_prefixes],
                     )
                 ]
+            if urls is not None:
+                if not urls:
+                    return []
+                marks = ",".join("?" for _ in urls)
+                return [json.loads(row[0]) for row in conn.execute(
+                    f"SELECT record_json FROM hg_frozen_sources WHERE url IN ({marks})", urls
+                )]
             return [
                 json.loads(r[0])
                 for r in conn.execute(
@@ -279,6 +290,16 @@ def fetch_frozen_sources(
             if not kinds:
                 return []
             stmt = stmt.where(table.c.kind.in_(list(kinds)))
+        elif urls is not None:
+            if not urls:
+                return []
+            stmt = stmt.where(table.c.url.in_(urls))
+        elif url_prefixes is not None:
+            if not url_prefixes:
+                return []
+            from sqlalchemy import or_
+            stmt = stmt.where(or_(*(table.c.url.startswith(prefix, autoescape=True)
+                                    for prefix in url_prefixes)))
         with engine.connect() as conn:
             return [json.loads(r[0]) for r in conn.execute(stmt)]
     finally:
@@ -292,7 +313,8 @@ def fetch_git_diff_sources(scoped_url: str, shas: list[str]) -> list[dict]:
         return []
     parsed = make_url(scoped_url)
     if parsed.get_backend_name() == "sqlite" and parsed.database:
-        with sqlite3.connect(parsed.database) as conn:
+        with closing(sqlite3.connect(Path(parsed.database).resolve().as_uri() + "?mode=ro",
+                                     uri=True)) as conn:
             has_fts = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hg_frozen_sources_fts'"
             ).fetchone()
@@ -325,7 +347,8 @@ def fetch_git_diff_sources(scoped_url: str, shas: list[str]) -> list[dict]:
 
 
 def lexical_candidate_sources(
-    scoped_url: str, terms: set[str], *, max_candidates: int = 250
+    scoped_url: str, terms: set[str], *, max_candidates: int = 250, force_index: bool = False,
+    term_weights: dict[str, float] | None = None,
 ) -> list[dict]:
     """Return top frozen sources ranked by distinct term hit count via FTS5 + short index."""
     if not terms:
@@ -333,9 +356,10 @@ def lexical_candidate_sources(
     parsed = make_url(scoped_url)
     if parsed.get_backend_name() != "sqlite" or not parsed.database:
         return fetch_frozen_sources(scoped_url)
-    with sqlite3.connect(parsed.database) as conn:
+    with closing(sqlite3.connect(Path(parsed.database).resolve().as_uri() + "?mode=ro",
+                                 uri=True)) as conn:
         total = conn.execute("SELECT COUNT(*) FROM hg_frozen_sources").fetchone()[0]
-        if total <= 500:
+        if total <= 500 and not force_index:
             return [
                 json.loads(r[0])
                 for r in conn.execute(
@@ -344,6 +368,13 @@ def lexical_candidate_sources(
             ]
         hit_counts: Counter[str] = Counter()
         for term in sorted(terms):
+            def add_matches(matches):
+                weight = 1
+                if term_weights is not None:
+                    weight = term_weights[term] = 1 + math.log((total + 1) / (len(matches) + 1))
+                for (source_id,) in matches:
+                    hit_counts[source_id] += weight
+
             if len(term) >= 3:
                 escaped = '"' + term.replace('"', '""') + '"'
                 try:
@@ -352,8 +383,7 @@ def lexical_candidate_sources(
                         "WHERE hg_frozen_sources_fts MATCH ?",
                         (escaped,),
                     ).fetchall()
-                    for r in rows:
-                        hit_counts[r[0]] += 1
+                    add_matches(rows)
                     continue
                 except sqlite3.OperationalError:
                     pass
@@ -361,8 +391,7 @@ def lexical_candidate_sources(
                 rows = conn.execute(
                     "SELECT source_id FROM hg_short_tokens WHERE token = ?", (term,)
                 ).fetchall()
-                for r in rows:
-                    hit_counts[r[0]] += 1
+                add_matches(rows)
         if not hit_counts:
             # Fallback if query contains only numeric digits (e.g., "372") or punctuation
             for term in sorted(terms):

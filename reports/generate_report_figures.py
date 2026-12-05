@@ -449,6 +449,108 @@ def draw_fig5_scaling_incremental_blinker(data: dict) -> None:
     plt.close(fig)
 
 
+def draw_fig7_kg_agent_evolution() -> None:
+    groups = ["A", "B", "C", "D", "E", "F"]
+    group_labels = [
+        "A\n同资料 5 题\n13 分",
+        "B\n高难盲测 I\n15 分",
+        "C\n高难盲测 II\n15 分",
+        "D\n严苛 12 题\n32 分",
+        "E\nBlinker\n18 分",
+        "F\n修后 4 题\n12 分",
+    ]
+    history = [11 / 13 * 100, 11.5 / 15 * 100, 8 / 15 * 100,
+               8.5 / 32 * 100, 12 / 13 * 100, None]
+    stage2 = [13 / 13 * 100, 13 / 15 * 100, 11 / 15 * 100,
+              26 / 32 * 100, 16 / 18 * 100, None]
+    stage3 = [13 / 13 * 100, 14.5 / 15 * 100, 14.5 / 15 * 100,
+              30.5 / 32 * 100, 17.5 / 18 * 100, 11.5 / 12 * 100]
+    stage3_raw = ["13/13", "14.5/15", "14.5/15", "30.5/32", "17.5/18", "11.5/12"]
+
+    fig = plt.figure(figsize=(9.4, 5.4), dpi=240)
+    grid = fig.add_gridspec(1, 2, width_ratios=[1.58, 1.0], wspace=0.28)
+    ax1 = fig.add_subplot(grid[0, 0])
+    ax2 = fig.add_subplot(grid[0, 1])
+
+    x = list(range(len(groups)))
+    ax1.set_title("A. A–F 组三阶段跃迁（满分归一化）", fontsize=15.2, fontweight="bold",
+                  color="#0F172A", pad=8)
+    for index, values in enumerate((history, stage2, stage3)):
+        valid = [(i, value) for i, value in enumerate(values) if value is not None]
+        ax1.plot(
+            [i for i, _ in valid], [value for _, value in valid],
+            linestyle="none", marker=["o", "s", "D"][index],
+            markersize=[7.8, 9.2, 9.8][index],
+            markerfacecolor=["white", "#93C5FD", "#1D4ED8"][index],
+            markeredgecolor=["#64748B", "#2563EB", "#1E3A8A"][index],
+            markeredgewidth=1.5 if index == 2 else 1.2,
+            label=["历史单轮最佳", "阶段 2 kg_agent", "阶段 3 kg_agent"][index],
+            zorder=4,
+        )
+
+    for index in range(len(groups)):
+        points = [(value, color) for value, color in (
+            (history[index], "#94A3B8"),
+            (stage2[index], "#60A5FA"),
+            (stage3[index], "#1D4ED8"),
+        ) if value is not None]
+        for order in range(len(points) - 1):
+            y1 = points[order][0]
+            y2 = points[order + 1][0]
+            ax1.annotate(
+                "", xy=(index, y2), xytext=(index, y1),
+                arrowprops=dict(arrowstyle="-|>", color="#94A3B8",
+                                lw=1.35, shrinkA=6, shrinkB=6, mutation_scale=10),
+                zorder=2,
+            )
+        ax1.text(index, stage3[index] + 3.0, stage3_raw[index], ha="center", va="bottom",
+                 fontsize=10.8, fontweight="bold", color="#1D4ED8")
+
+    ax1.annotate(
+        "六项通用修正", xy=(5.0, 92), xytext=(2.35, 47),
+        ha="center", fontsize=11.0, color="#7C2D12", fontweight="bold",
+        arrowprops=dict(arrowstyle="-|>", lw=1.5, color="#C2410C",
+                        connectionstyle="arc3,rad=-0.18"),
+    )
+    ax1.annotate(
+        "题后锁定，无历史/阶段 2 对照", xy=(5.0, 95.8), xytext=(3.55, 58),
+        ha="center", fontsize=9.4, color="#7C2D12",
+        arrowprops=dict(arrowstyle="-", lw=1.0, color="#F59E0B", ls=":"),
+    )
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(group_labels, fontsize=9.6)
+    ax1.set_ylim(18, 108)
+    ax1.set_ylabel("得分 / 该组满分（%）", fontsize=11.0)
+    ax1.tick_params(axis="y", labelsize=9.5)
+    ax1.grid(axis="y", linestyle="--", alpha=0.36)
+    ax1.legend(loc="lower right", fontsize=9.2, frameon=True, ncol=1)
+
+    arms = ["阶段 2\n图谱", "阶段 2\n文本", "阶段 3\n图谱", "阶段 3\n文本"]
+    values = [39 / 45 * 100, 41.5 / 45 * 100, 43.5 / 45 * 100, 43 / 45 * 100]
+    raw = ["39/45", "41.5/45", "43.5/45", "43/45"]
+    colors = ["#60A5FA", "#CBD5E1", "#1D4ED8", "#F59E0B"]
+    bars = ax2.bar(range(4), values, color=colors, width=0.66,
+                   edgecolor=["#2563EB", "#64748B", "#1E3A8A", "#B45309"], linewidth=1.0)
+    for bar, value, label in zip(bars, values, raw):
+        ax2.text(bar.get_x() + bar.get_width() / 2, value + 2.1, f"{label}\n{value:.1f}%",
+                 ha="center", va="bottom", fontsize=10.4, fontweight="bold", color="#0F172A")
+    ax2.set_title("B. 同题四方对照（A+D，17 题）", fontsize=15.2, fontweight="bold",
+                  color="#0F172A", pad=8)
+    ax2.set_xticks(range(4))
+    ax2.set_xticklabels(arms, fontsize=10.0)
+    ax2.set_ylim(0, 112)
+    ax2.set_ylabel("45 分制得分率（%）", fontsize=11.0)
+    ax2.tick_params(axis="y", labelsize=9.5)
+    ax2.grid(axis="y", linestyle="--", alpha=0.36)
+
+    fig.suptitle("图谱赋能的查证演进与同模型四方对照", fontsize=18.0,
+                 fontweight="bold", color="#163846", y=0.985)
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.87, bottom=0.10)
+    fig.savefig(FIG_DIR / "fig7_kg_agent_evolution.png", dpi=240,
+                bbox_inches="tight", pad_inches=0.16)
+    plt.close(fig)
+
+
 def main() -> None:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     setup_fonts()
@@ -458,6 +560,7 @@ def main() -> None:
     draw_fig3_extraction(data)
     draw_fig4_qa_pareto_and_unseen(data)
     draw_fig5_scaling_incremental_blinker(data)
+    draw_fig7_kg_agent_evolution()
     print("QA_V1_TOTALS=", json.dumps({k: v["all"] for k, v in data["qa_v1"]["totals"].items()}, ensure_ascii=False))
     print("GENERATED_FIGURES=", sorted(p.name for p in FIG_DIR.glob("fig*.png")))
 

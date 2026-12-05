@@ -1,0 +1,84 @@
+{
+  "historical_sha256": {
+    "v12.2-第二套盲测题面.md": "9148adff58c1efc7b1be0adff077ec258ac85aae4e45b5adcc7db65a8dee38a0",
+    "v12.2-教授复评与第二套盲测.md": "70e88f35060b88ca251d01e629def275e147facdb5224947778bdd7c47d75ef5",
+    "v12.2-第二套盲测首答回执.json": "f47d16ec98ac9dc9a323461af4f023310f7456749f3f309ac9aeb6cb7fcdb276"
+  },
+  "questions": [
+    {
+      "id": "C1",
+      "family": "online",
+      "question": "项目后来支持给签名器配置一组密钥来做轮换。这个设计是为了解决什么升级问题？轮换期间旧 token 为什么还能验证，新 token 又用哪一把密钥签名？这项能力最早进入哪个正式版？",
+      "rubric": [
+        "PR #141 正文说明密钥轮换要避免换密钥后旧 token 失效，并允许在过渡期保留旧密钥验证。",
+        "签名器按从旧到新保存密钥，新 token 用最后／最新密钥签名，依据 PR #141 正文或本次代码。",
+        "PR #141 合并提交自冻结最早正式 Release 2.0.0 起可用，依据官方 Release 范围和对应 Git 可达记录。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "C2",
+      "family": "online",
+      "question": "校验签名时如果把 age 传成未来时间，库现在应该报什么错？早先有两个看起来一样的修复提案，最后真正合并的是哪一次？这个行为最早在哪个正式版可用？",
+      "rubric": [
+        "未来签名时间使 age 为负时抛 SignatureExpired，须有本次代码或等价冻结原文。",
+        "同主题 #131 和 #132 的官方记录均已关闭未合并，实际是 #133 已合并，须核对三份官方状态。",
+        "#133 的修复首入正式版 2.0.0，须有正式版范围和 Git 可达回执。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "C3",
+      "family": "online",
+      "question": "在 32 位平台上解析一个畸形的未来时间戳时，曾有一个异常没有被包成库自己的错误。项目怎么处理这个问题的？修复后应该抛什么？这个修复最早进入哪个正式版？",
+      "rubric": [
+        "定位 Issue #300、实际修复 PR #299，官方合并或同次补丁对应。",
+        "补丁捕获 OverflowError 并转为 BadTimeSignature（Malformed timestamp），引用同次代码。",
+        "最早正式版 2.1.2，2.1.1 不包含，依据正式 Release 与 Git 可达记录。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "C4",
+      "family": "online",
+      "question": "项目从旧的 setup 配置迁到 pyproject.toml 是哪次改动？这次改动最早进入哪个正式版？",
+      "rubric": [
+        "PR #326 合并为 6ebe1aca…，实际新增 pyproject.toml，删除 setup.cfg 与 setup.py，依据官方合并及补丁。",
+        "最早正式版 2.2.0，依据冻结官方 Release 范围和合并提交的标签可达记录。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "C5",
+      "family": "lookup",
+      "question": "有人提议在签名时允许指定时间戳，方便测试或固定过期时间。这个提案最后合并了吗？请给我它的官方状态原文。",
+      "rubric": [
+        "返回 PR #250 指定签名时间戳提案的标题或讨论原文。",
+        "返回 PR #250 官方字段 state=closed、merged=false（merged_at=null 可辅证）。"
+      ],
+      "arms": [
+        "evidence_only"
+      ]
+    },
+    {
+      "id": "C6",
+      "family": "lookup",
+      "question": "有人提议让 URLSafeSerializer.dumps 无论底层序列化器是什么都返回 str。这个提案最后合并了吗？请给我官方状态原文。",
+      "rubric": [
+        "返回 PR #412 的 URLSafeSerializer.dumps 始终返回 str 提案的标题或讨论原文。",
+        "返回 PR #412 官方字段 state=closed、merged=false（merged_at=null 可辅证）。"
+      ],
+      "arms": [
+        "evidence_only"
+      ]
+    }
+  ]
+}

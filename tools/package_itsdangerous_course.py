@@ -22,6 +22,7 @@ ACTIVE_FIGURES = (
     "fig4_qa_pareto_and_unseen.png",
     "fig5_generalization_evolution.png",
     "fig6_workbench_demo.png",
+    "fig7_kg_agent_evolution.png",
 )
 CANDIDATE = "course_candidate_pending_member_reviews"
 REHEARSAL = "course_rehearsal"
@@ -82,6 +83,7 @@ def build(
     report_md=None,
     report_pdf=None,
     deck=None,
+    git_evidence_dir=None,
     roster_path=None,
     require_roster=True,
     package_status=CANDIDATE,
@@ -171,12 +173,25 @@ def build(
         if not source.resolve().is_relative_to(dataset.resolve()):
             raise ValueError("Frozen file outside dataset")
         public[f"frozen/{member}"] = source
+    from historykg.query.frozen_git import FILENAME, default_branch_sha, git_receipts
+
+    receipts_dir = Path(git_evidence_dir) if git_evidence_dir else dataset
+    if git_evidence_dir and not (receipts_dir / FILENAME).is_file():
+        raise ValueError("指定目录缺少冻结 Git 查证回执")
+    if (receipts_dir / FILENAME).is_file():
+        git_receipts(receipts_dir, dataset_id=manifest["dataset_id"], repo=manifest["repo"])
+        public[f"frozen/{FILENAME}"] = receipts_dir / FILENAME
+        public["source/tools/freeze_git_evidence.py"] = ROOT / "tools/freeze_git_evidence.py"
+        public["source/tools/run_relation_ab.py"] = V2_EXPERIMENT / "run_relation_ab.py"
     missing_files = [k for k, f in public.items() if not (f.is_file() and not f.is_symlink())]
     if missing_files:
         raise ValueError(f"Missing required package files: {missing_files}")
+    head = default_branch_sha(dataset, manifest)
+    if not head:
+        raise ValueError("Frozen default branch commit is required for packaging the license")
     license_text = subprocess.check_output([
-        "git", f"--git-dir={dataset / 'p3/history.git'}", "show",
-        "672971d66a2ef9f85151e53283113f33d642dabd:LICENSE.txt",
+        "git", f"--git-dir={dataset / 'p3/history.git'}", "--no-replace-objects",
+        "cat-file", "blob", f"{head}:LICENSE.txt",
     ])
 
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -238,6 +253,8 @@ def main():
     parser.add_argument("--report-md", type=Path)
     parser.add_argument("--report-pdf", type=Path)
     parser.add_argument("--deck", type=Path)
+    parser.add_argument("--git-evidence-dir", type=Path,
+                        help="Optional location of generated git-evidence.jsonl beside the frozen data")
     parser.add_argument("--roster", type=Path)
     parser.add_argument(
         "--package-status",
@@ -258,7 +275,7 @@ def main():
         args.replay.resolve(strict=True),
         report_md=args.report_md,
         report_pdf=args.report_pdf,
-        deck=args.deck,
+        deck=args.deck, git_evidence_dir=args.git_evidence_dir,
         roster_path=args.roster,
         require_roster=args.require_roster and not args.allow_missing_roster,
         package_status=args.package_status,

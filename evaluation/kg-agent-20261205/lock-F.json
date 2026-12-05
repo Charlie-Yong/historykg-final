@@ -1,0 +1,289 @@
+{
+  "source_revision": "7394335de4e01f7edcdbfe597342d0819a67a249",
+  "repo": "pallets/itsdangerous",
+  "frozen_files_sha256": {
+    "sources.jsonl": "ba3a1c8d182efd75cd619fe8a8e2fb360b116dba32441d00d4a676a261755405",
+    "git-evidence.jsonl": "7a8b37beaa5f85b905a9a70cfae92ed19c3e7db2c3481fe290c6bee121228448"
+  },
+  "novelty_audit": {
+    "historical_questions_reviewed": 43,
+    "frozen_target_threads": [
+      74,
+      75,
+      185,
+      237,
+      241,
+      389,
+      413,
+      415,
+      418
+    ],
+    "prior_inputs_sha256": {
+      "evaluation/itsdangerous-final-20261121/qa-protocol.json": "1bcf7f9daf6b36a0eb0e9cd7fb711b311098b0b5189b48af0778d40a724f507d",
+      "evaluation/itsdangerous-v2-20261126/eval_qa_v2.py": "0c4b486655190860f76bb04b7d1914ddd6c7698ae153a1f47cf7cb6c24ddbaa6",
+      "evaluation/kg-agent-20261205/lock-A.json": "7d6c3e0871f5aba2cc79bec66b12fffe753fff98f3e8656f84e715e916f1b82e",
+      "evaluation/kg-agent-20261205/lock-B.json": "2c54571b6f641fa58fa0eb2605b61c52b6602d5189c9ad28bdcb8fddaa1190f4",
+      "evaluation/kg-agent-20261205/lock-C.json": "1d6a97a092feffb99db089b3a59972ba9bb3a7c1594868a812b6a69105c26da0",
+      "evaluation/kg-agent-20261205/lock-D.json": "44d5dc2613239fd6633ffdfda8948ba18d1474f5c64f265bdfa983dfa61393c0"
+    },
+    "method": "逐题对照题面及参考事件，新增题的目标讨论和合并记录均未用于上述历史题。"
+  },
+  "questions": [
+    {
+      "id": "F1",
+      "family": "design_to_merge",
+      "question": "早期给库写类型存根时，检查器发现一些子类覆盖 load_payload 后，接不住父类允许传入的参数。当时哪两个实现不兼容？维护讨论怎样推动修补，哪次提交实际合并？用原讨论、提案关联、合并状态和补丁说明最终怎么接住这些参数。",
+      "rubric": [
+        "定位 Issue #74 并引用原文。MyPy 更严格后，基类接受可选 serializer，JWS 实现的相应位置是 return_header，URLSafeSerializerMixin 不接额外参数。",
+        "维护讨论请人提交补丁，PR #75 正文的 Fixes #74 关联讨论；官方记录证实 #75 合并为 b00d8fd9dc3d74bdafb6b90b691bbb9616cff835（唯一短 SHA 可）。",
+        "同次补丁给 JWS load_payload 添加并下传 serializer，给 URLSafeSerializerMixin 添加并转发 *args、**kwargs。指出当时的 itsdangerous.py 并引用补丁。"
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ],
+      "frozen_sources": [
+        {
+          "source_id": "SourceDocument:4ad22f981a9159a0e0dcc448e63f61af59675dc079c85f982b27665409ce163c",
+          "url": "https://github.com/pallets/itsdangerous/issues/74",
+          "text_sha256": "024b6055fe66b0d10e58f436613e03d9df31bc6a715b61b801636b0136cfec35",
+          "start": 778,
+          "end": 812,
+          "quote": "Basically, it's invalid to replace"
+        },
+        {
+          "source_id": "SourceDocument:eef4e5f4522da40e5928c693b9e5219338af3d515b591e01a26057e845bc0834",
+          "url": "https://github.com/pallets/itsdangerous/issues/74#issuecomment-268928188",
+          "text_sha256": "4d63c8315f8977eb9e655b1192d42e3b1239b66ec69c5e14653f3a83ba18f7e8",
+          "start": 76,
+          "end": 98,
+          "quote": "a patch would be great"
+        },
+        {
+          "source_id": "SourceDocument:47478ea9f1fc32c3779c300a30dffc274dcc800d2eacbc920f58820696e32347",
+          "url": "https://github.com/pallets/itsdangerous/pull/75",
+          "text_sha256": "5148d9faac38a36e0529db42058e3cf186e97713897998c1b141b6a993a2f813",
+          "start": 0,
+          "end": 10,
+          "quote": "Fixes #74."
+        },
+        {
+          "source_id": "SourceDocument:07672f83df991dbc32386a979f204c95a689fdafb2e22c46e8e8d79ccc4d4f87",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/pulls/75",
+          "text_sha256": "4915d9507f185cf3b913a131b438c003db70775926429f198a20eb42b84e8368",
+          "start": 17005,
+          "end": 17019,
+          "quote": "\"merged\": true"
+        },
+        {
+          "source_id": "SourceDocument:3b430e2cdbbb6336715825d70e7f764496e13668a40212e1745ca65339684ee4",
+          "url": "https://github.com/pallets/itsdangerous/commit/b00d8fd9dc3d74bdafb6b90b691bbb9616cff835",
+          "text_sha256": "c654019df5939cc0ed8f0c21c3aa4dafed443dbe8e198c805f8f66dd2a9b830e",
+          "start": 365,
+          "end": 434,
+          "quote": "def load_payload(self, payload, serializer=None, return_header=False)"
+        },
+        {
+          "source_id": "SourceDocument:3b430e2cdbbb6336715825d70e7f764496e13668a40212e1745ca65339684ee4",
+          "url": "https://github.com/pallets/itsdangerous/commit/b00d8fd9dc3d74bdafb6b90b691bbb9616cff835",
+          "text_sha256": "c654019df5939cc0ed8f0c21c3aa4dafed443dbe8e198c805f8f66dd2a9b830e",
+          "start": 1439,
+          "end": 1475,
+          "quote": ".load_payload(json, *args, **kwargs)"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "family": "competing_states",
+      "question": "有人发现自定义序列化器在保存时能收到 serializer_kwargs，读取时却没有。请比较冻结讨论里的两种方案，也就是复用同一组参数，或为读取增加独立参数。找出直接相关的提案，逐个报官方状态和合并结果，并判断原始问题是否已被这些提案解决。",
+      "rubric": [
+        "定位原始 Issue #389，说明 dump_payload 传参数、load_payload 没传，并引用原讨论及官方 state=open。",
+        "指出 #415 复用 serializer_kwargs；#413 和 #418 提出独立的 deserializer_kwargs。引用三份提案原文。",
+        "三项 PR 均 state=closed、merged=false；文本 Fixes/Closes 或 merge_commit_sha 不能证明落地。原 Issue 仍开放，这些提案均未解决它。引用各官方记录。"
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ],
+      "frozen_sources": [
+        {
+          "source_id": "SourceDocument:ef6a61aa6cbeb5cd959aa17f72b8d1a7cd556d5acaf9a1400f382babf08d8b61",
+          "url": "https://github.com/pallets/itsdangerous/issues/389",
+          "text_sha256": "9d20d37f7da9826f39af4cafc1df2d8917a4d39d3e14a0a72e4af1dc5771068d",
+          "start": 193,
+          "end": 227,
+          "quote": "function doesn't supply any stored"
+        },
+        {
+          "source_id": "SourceDocument:af3d7e09d2b33b62620c6995524c39eb7559ccebdf14780db6d6b5096a77c17c",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/issues/389",
+          "text_sha256": "be0f71443a7bddd0551156f5c4d88b74f47576e8689695f0fe4b48d861383d9f",
+          "start": 2678,
+          "end": 2693,
+          "quote": "\"state\": \"open\""
+        },
+        {
+          "source_id": "SourceDocument:be914753e5807ef3e21cd667b4992dbcd6751cb5049089940e210fbd015658fa",
+          "url": "https://github.com/pallets/itsdangerous/pull/415",
+          "text_sha256": "e6788a2bb19878af5a0e6e5c51279b3b4f8e9a222c01f2fe24c69e8efbde8654",
+          "start": 601,
+          "end": 606,
+          "quote": "Pass "
+        },
+        {
+          "source_id": "SourceDocument:ae9141a7150c22a9a54859ea7196419deb2c2eb200a1b1e9831964b8a73398d1",
+          "url": "https://github.com/pallets/itsdangerous/pull/413",
+          "text_sha256": "5aff0a2ddae95e01011eadd4c9c4040b378da4c64491e72821001bfea18646e2",
+          "start": 350,
+          "end": 361,
+          "quote": "a separate "
+        },
+        {
+          "source_id": "SourceDocument:48ff0d5cc9c96a991f9817788bef726e71a356aba0b1c23ee812893cacca8403",
+          "url": "https://github.com/pallets/itsdangerous/pull/418",
+          "text_sha256": "83be4c51973c60cd59ee74bda3864e783e77e67f39771b377a81125dfa5274f5",
+          "start": 490,
+          "end": 502,
+          "quote": "Added a new "
+        },
+        {
+          "source_id": "SourceDocument:fb0a0c7a54e061c97752aef941c5a7d4baaa4794196069a8b280cf427042e520",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/pulls/413",
+          "text_sha256": "3f7024445f2acbe858c8cd000c2a10e11a24afab4cbeaa587a96828dd5fa425b",
+          "start": 11877,
+          "end": 11892,
+          "quote": "\"merged\": false"
+        },
+        {
+          "source_id": "SourceDocument:0065da5a05d7d7256fafefa891db49a2b13b9539233ae8b4484a98ab5de5096a",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/pulls/415",
+          "text_sha256": "66b33bd772e949bf55d8e90fd47bb464872cf483e0b6f6fbacd6afe20cac5ef9",
+          "start": 11505,
+          "end": 11520,
+          "quote": "\"merged\": false"
+        },
+        {
+          "source_id": "SourceDocument:7df7b995c4e0c26e550039048ac856bfb20b10015c6a3c7a4fad0084e5eaf9f8",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/pulls/418",
+          "text_sha256": "8914134e28d4df7d8cb7d8d679e78f85071c4dadb26638928adcfeb072df1edb",
+          "start": 14439,
+          "end": 14454,
+          "quote": "\"merged\": false"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "family": "patch_to_release",
+      "question": "显式把 salt 设成 None 一度会在签名时出错。找到恢复这个行为的合并，逐行说明 Serializer 和 Signer 分别怎样处理 None，以及它和省略 Serializer 的 salt 有什么区别。最早哪个正式 GitHub Release 包含这笔改动？给出可核对的补丁和相邻正式标签。",
+      "rubric": [
+        "定位 #241 已合并，SHA 87d4e83a1ff7810b5016d447b39d82ce28496f8f（唯一短 SHA 可），引用 PR 官方状态。",
+        "同一补丁中，Serializer 只在非 None 时 want_bytes，保留 None 交由 Signer 采用默认值。Signer 在 None 时用 b\"itsdangerous.Signer\"。省略 Serializer 参数仍走声明的 b\"itsdangerous\"。",
+        "最早正式 GitHub Release 为 2.0.1，前一正式标签 2.0.0 不包含，2.0.1 包含。引用正式版 Git 逐标签原文。"
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ],
+      "frozen_sources": [
+        {
+          "source_id": "SourceDocument:752fe8b702ef5c0910f0d0fed0d61722ee4aa0fabfdccfb0ec55d7f26b9b75df",
+          "url": "https://github.com/pallets/itsdangerous/pull/241",
+          "text_sha256": "a8a7b8f2edc8a6c96b0be85f199cf51683e3a8f5df3e1bf5e45f33fccc7dec12",
+          "start": 199,
+          "end": 209,
+          "quote": "fixes #237"
+        },
+        {
+          "source_id": "SourceDocument:f57459c7adf4863960acc1d81573d9b2bef415153dd26f763a05bd3afab9569c",
+          "url": "https://api.github.com/repos/pallets/itsdangerous/pulls/241",
+          "text_sha256": "e5dbbf20dbe54fd1270dc7c2f9e8b8b8d02177d1a9f1b2eccc241ce408b89109",
+          "start": 18016,
+          "end": 18030,
+          "quote": "\"merged\": true"
+        },
+        {
+          "source_id": "SourceDocument:6ecf29ff0d2c5ba23f4c21b95cdeba96e30c523fb6b923655da907edd7006435",
+          "url": "https://github.com/pallets/itsdangerous/commit/87d4e83a1ff7810b5016d447b39d82ce28496f8f",
+          "text_sha256": "5140a8ccd0fc781d8bb24187e14689888232e356e01ddb562f2e975e87956607",
+          "start": 768,
+          "end": 817,
+          "quote": "+        salt: _t_opt_str_bytes = b\"itsdangerous\""
+        },
+        {
+          "source_id": "SourceDocument:6ecf29ff0d2c5ba23f4c21b95cdeba96e30c523fb6b923655da907edd7006435",
+          "url": "https://github.com/pallets/itsdangerous/commit/87d4e83a1ff7810b5016d447b39d82ce28496f8f",
+          "text_sha256": "5140a8ccd0fc781d8bb24187e14689888232e356e01ddb562f2e975e87956607",
+          "start": 1925,
+          "end": 1967,
+          "quote": "+            salt = b\"itsdangerous.Signer\""
+        },
+        {
+          "source_id": "SourceDocument:529fa7e80fb976b10b90ea0da270adf1f78e3841096e2dbd5e849d81c8099e6a",
+          "url": "https://github.com/pallets/itsdangerous/releases",
+          "text_sha256": "91d33c663a96645438ed4008cdaf79627ac305862d1f1d83d4edf8d1917c4845",
+          "start": 123,
+          "end": 134,
+          "quote": "最早正式版：2.0.1"
+        }
+      ]
+    },
+    {
+      "id": "F4",
+      "family": "false_premise",
+      "question": "有人说维护者已经把 timedelta 作为 TimestampSigner.unsign 的 max_age 原生参数，所以调用时不必先转换。按冻结材料这说法成立吗？请引用当时维护者的理由和建议，再用默认分支的类型标注及实际比较代码核对。",
+      "rubric": [
+        "否定原生支持，引用 #185 维护者的理由：多种类型使签名不清晰，内部以数字时间工作。",
+        "引用维护者原话，说明调用前用 timedelta.total_seconds() 转成秒，或在子类中转换。给出任一即可。",
+        "以默认分支源码核对 TimestampSigner.unsign 中 max_age: int | None 及实际比较 age > max_age。引文含两处代码。"
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ],
+      "frozen_sources": [
+        {
+          "source_id": "SourceDocument:a7e23569ae1686858a6742957b116dd21d63561ca06a3b1e4e3c8d42b9a34653",
+          "url": "https://github.com/pallets/itsdangerous/issues/185#issuecomment-680926778",
+          "text_sha256": "968a9febcba53ff854ba2db314f864a0fc0fe372ef1dd4494bc1e1631049f6f1",
+          "start": 143,
+          "end": 202,
+          "quote": "Accepting multiple types makes typing signatures less clear"
+        },
+        {
+          "source_id": "SourceDocument:a7e23569ae1686858a6742957b116dd21d63561ca06a3b1e4e3c8d42b9a34653",
+          "url": "https://github.com/pallets/itsdangerous/issues/185#issuecomment-680926778",
+          "text_sha256": "968a9febcba53ff854ba2db314f864a0fc0fe372ef1dd4494bc1e1631049f6f1",
+          "start": 541,
+          "end": 567,
+          "quote": "unsign(td.total_seconds())"
+        },
+        {
+          "source_id": "SourceDocument:a9c0a7930b463c3cfda3e9b521174bd2ee555b3b1ef698a49aed6d74df050c3d",
+          "url": "https://github.com/pallets/itsdangerous/issues/185#issuecomment-680997997",
+          "text_sha256": "a366e3d1a788d6c7a69694ef8455f33a4ac083fcca2bc951c0e64003f8e6eca1",
+          "start": 433,
+          "end": 442,
+          "quote": "subclass:"
+        },
+        {
+          "source_id": "SourceDocument:292b56753cddc7bf48e91458140380a2fce5e7a775fc535bea76857709009bcc",
+          "url": "https://github.com/pallets/itsdangerous/blob/672971d66a2ef9f85151e53283113f33d642dabd/src/itsdangerous/timed.py",
+          "text_sha256": "3afbf6050e8b73605931d1e516f374835456979e4319c098bfe5f284f120c6c5",
+          "start": 2003,
+          "end": 2029,
+          "quote": "max_age: int | None = None"
+        },
+        {
+          "source_id": "SourceDocument:292b56753cddc7bf48e91458140380a2fce5e7a775fc535bea76857709009bcc",
+          "url": "https://github.com/pallets/itsdangerous/blob/672971d66a2ef9f85151e53283113f33d642dabd/src/itsdangerous/timed.py",
+          "text_sha256": "3afbf6050e8b73605931d1e516f374835456979e4319c098bfe5f284f120c6c5",
+          "start": 5005,
+          "end": 5022,
+          "quote": "if age > max_age:"
+        }
+      ]
+    }
+  ]
+}

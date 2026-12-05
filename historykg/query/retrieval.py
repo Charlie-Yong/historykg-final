@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from historykg import collector
 from historykg.ids import evidence_id
 from historykg.ingest.github import discussion_mapping
-from historykg.ingest.index import SEARCH_BACKEND, SEARCH_METHOD
+from historykg.ingest.index import SEARCH_BACKEND, SEARCH_METHOD, repo_terms
 from historykg.query.frozen_index import (
     fetch_frozen_sources,
     frozen_source_ids,
@@ -18,7 +19,24 @@ from historykg.query.frozen_index import (
 
 METHOD_VERSION = "p2_query_v1.4.2_historykg_discussion_v1"
 STOPWORDS = set("a an the is are was were to of for in on and or with what why how does did "
-                "this that it which when where please tell explain".split())
+                "this that it which when where please tell explain "
+                "pr prs issue issues pull request github".split())
+SOFTWARE_ALIASES = {
+    "时间戳": ("timestamp",), "签名": ("sign", "signature"),
+    "构建": ("build", "pyproject", "setup"), "弃用": ("deprecate", "deprecated"),
+    "合并": ("merge", "merged"), "正式版": ("release",), "许可证": ("license",),
+    "轮换": ("rotation", "rotate"), "时区": ("timezone",),
+}
+
+
+def offline_aliases(question: str) -> list[str]:
+    return [term for phrase, terms in SOFTWARE_ALIASES.items() if phrase in question
+            for term in terms]
+
+
+ISO_TIMESTAMP_PATTERN = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})\b", re.IGNORECASE
+)
 CODE_KINDS = {"code"}
 DISCUSSION_KINDS = {
     "comment", "issue_body", "pr_body", "review", "review_comment"
@@ -40,12 +58,33 @@ GITHUB_OBJECT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 EXTENDED_SUBJECT_TYPES = {"Developer", "Function"}
+DISCUSSION_FOCUS_PATTERN = re.compile(
+    r"合并|合入|合进|提交|关闭|关掉|提案|提议|讨论|决策|决定|拒绝|为什么|为何|"
+    r"\b(?:pr|pull\s+request|issue|merg(?:e[ds]?|ing)|clos(?:e[sd]?|ing)|"
+    r"proposal|decision|why|rejected?)\b",
+    re.IGNORECASE,
+)
 
 
-def tokens(text: str) -> set[str]:
-    words = set(re.findall(r"[a-z_][a-z_0-9.]*|\d+", text.lower())) - STOPWORDS
-    for run in re.findall(r"[\u3400-\u9fff]+", text):
+def tokens(
+    text: str,
+    *,
+    repo: str | None = None,
+    extra_terms: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> set[str]:
+    cleaned_text = ISO_TIMESTAMP_PATTERN.sub(" ", text)
+    words = set(re.findall(r"[a-z_][a-z_0-9.]*|\d+", cleaned_text.lower())) - STOPWORDS
+    for run in re.findall(r"[\u3400-\u9fff]+", cleaned_text):
         words.update(run[i:i + 2] for i in range(max(1, len(run) - 1)))
+    if extra_terms:
+        for term in extra_terms:
+            cleaned = str(term).strip().lower()
+            if len(cleaned) >= 2 and cleaned not in STOPWORDS:
+                words.add(cleaned)
+    if repo:
+        filtered = words - repo_terms(repo)
+        if filtered:
+            words = filtered
     return words
 
 
@@ -57,10 +96,10 @@ DECISION_TOPIC_STOPWORDS = set(
 )
 
 
-def decision_terms(question: str) -> set[str]:
+def decision_terms(question: str, *, repo: str | None = None) -> set[str]:
     """Normalize concrete topic words uniformly for all repositories without hardcoding."""
     raw = re.findall(r"[a-z_][a-z_0-9.-]*", question.lower())
-    blocked = STOPWORDS | DECISION_TOPIC_STOPWORDS
+    blocked = STOPWORDS | DECISION_TOPIC_STOPWORDS | repo_terms(repo)
     terms = set()
     for token in raw:
         cleaned = token.strip(".-")
@@ -103,18 +142,31 @@ def external_github_references(text: str, repo: str) -> list[dict]:
             if reference["repo"] != expected]
 
 
-def lexical_score(question: str, source: dict) -> float:
-    terms = tokens(question)
+def lexical_score(
+    question: str,
+    source: dict,
+    *,
+    repo: str | None = None,
+    extra_terms: list[str] | tuple[str, ...] | set[str] | None = None,
+    title_weight: int = 2,
+) -> float:
+    terms = tokens(question, repo=repo, extra_terms=extra_terms)
     text = source["text"].lower()
     title = str(source.get("title", "")).lower()
     origin = source["origin_key"].lower()
-    return sum(1 + min(text.count(t), 3) + 2 * (t in title) + (t in origin)
+    return sum(1 + min(text.count(t), 3) + title_weight * (t in title) + (t in origin)
                for t in terms if t in text or t in title or t in origin)
 
 
-def direct_affinity(question: str, source: dict) -> int:
+def direct_affinity(
+    question: str,
+    source: dict,
+    *,
+    repo: str | None = None,
+    extra_terms: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> int:
     """Rank the source type that can directly answer an explicitly scoped question."""
-    terms = tokens(question)
+    terms = tokens(question, repo=repo, extra_terms=extra_terms)
     title = str(source.get("title", "")).lower()
     origin = source["origin_key"].lower()
     text = source["text"].lower()
@@ -229,6 +281,8 @@ def resolve_seeds(question: str, package: dict, supplied: list[str]) -> tuple[li
             entity["properties"].get("number", entity["key"])
         ) in local_numbers:
             seeds.add(entity["id"])
+    has_code_ref = bool(PATH_PATTERN.findall(question) or SHA_PATTERN.findall(question))
+    discussion_focus = bool(DISCUSSION_FOCUS_PATTERN.search(question))
     ranked = []
     for subject in subject_records(package):
         labels = [subject["display_name"], *subject.get("aliases", [])]
@@ -236,22 +290,51 @@ def resolve_seeds(question: str, package: dict, supplied: list[str]) -> tuple[li
         matches = [len(s) for s in labels if s.casefold() in question.casefold()]
         score = max(matches, default=0)
         if score:
-            ranked.append((score, subject["subject_id"]))
+            ranked.append((score, subject.get("entity_type", ""), subject["subject_id"]))
     if ranked:
-        best = max(score for score, _ in ranked)
-        matched = sorted(identity for score, identity in ranked if score == best)
-        seeds.update(matched[:8])
-        if len(matched) > 1:
+        best = max(score for score, _, _ in ranked)
+        best_rows = [(etype, identity) for score, etype, identity in ranked if score == best]
+        if not has_code_ref and discussion_focus:
+            # Historical file snapshots carry class-name aliases across many commits and
+            # must not crowd out PR/Issue/Decision seeds on proposal/merge questions.
+            best_rows = [(etype, identity) for etype, identity in best_rows if etype != "File"]
+        type_order = (
+            {"File": 0, "Function": 1, "PullRequest": 2, "Issue": 3, "Developer": 4, "Project": 5}
+            if has_code_ref
+            else {
+                "PullRequest": 0, "Issue": 1, "Developer": 2,
+                "Project": 3, "Function": 4, "File": 5,
+            }
+        )
+        best_rows.sort(key=lambda item: (type_order.get(item[0], 9), item[1]))
+        selected = []
+        file_count = 0
+        max_total = 4 if (not has_code_ref and discussion_focus) else 8
+        for etype, identity in best_rows:
+            if not has_code_ref and etype == "File":
+                if file_count >= 2:
+                    continue
+                file_count += 1
+            selected.append(identity)
+            if len(selected) >= max_total:
+                break
+        if len(best_rows) > 1:
             gaps.append(
                 "主体匹配多个已采记录，返回候选范围；"
                 "未声称主体已唯一确定"
             )
+        return list(dict.fromkeys([*sorted(seeds), *selected])), gaps
     return sorted(seeds), gaps
 
 
 def retrieve(question: str, package: dict, *, database_url: str | None,
-             limit: int = 20, scoped_url: str | None = None) -> dict:
-    raw = collector.search_history(package["manifest"]["repo"], question,
+             limit: int = 20, scoped_url: str | None = None,
+             extra_terms: list[str] | tuple[str, ...] | None = None,
+             prioritize_titles: bool = False) -> dict:
+    repo = package["manifest"]["repo"]
+    cleaned_extra = [str(t).strip().lower() for t in (extra_terms or ()) if str(t).strip()]
+    search_query = f"{question} {' '.join(cleaned_extra)}" if cleaned_extra else question
+    raw = collector.search_history(repo, search_query,
                                    database_url=database_url, limit=10)
     if raw["status"] not in {"ok", "empty"}:
         raise RuntimeError("讨论检索失败，不能当作成功空结果")
@@ -261,11 +344,18 @@ def retrieve(question: str, package: dict, *, database_url: str | None,
         candidate_sources = list(sources.values())
     elif scoped_url is not None:
         visible_source_ids = frozen_source_ids(scoped_url)
-        candidate_list = lexical_candidate_sources(scoped_url, tokens(question))
+        candidate_list = lexical_candidate_sources(
+            scoped_url, tokens(question, repo=repo, extra_terms=cleaned_extra)
+        )
         sources = {s["source_id"]: s for s in candidate_list}
+        if prioritize_titles:
+            for source in fetch_frozen_sources(scoped_url, kinds=["pr_body", "issue_body"]):
+                if lexical_score(question, source, repo=repo, extra_terms=cleaned_extra,
+                                 title_weight=10):
+                    sources[source["source_id"]] = source
         if raw.get("hits"):
             hit_origins = sorted({
-                f"{package['manifest']['repo']}:{h['source_type']}:{h['source_id']}"
+                f"{repo}:{h['source_type']}:{h['source_id']}"
                 for h in raw["hits"]
             })
             for s in fetch_frozen_sources(scoped_url, origin_keys=hit_origins):
@@ -286,7 +376,7 @@ def retrieve(question: str, package: dict, *, database_url: str | None,
     ranks, origins = defaultdict(float), defaultdict(set)
     mapped_hits = []
     for rank, hit in enumerate(raw.get("hits", []), 1):
-        if hit.get("repo") != package["manifest"]["repo"]:
+        if hit.get("repo") != repo:
             raise ValueError("讨论检索返回了跨仓库命中")
         kind = hit["source_type"]
         for sid in mapping.get((int(hit["number"]), kind, str(hit["source_id"])), []):
@@ -294,20 +384,121 @@ def retrieve(question: str, package: dict, *, database_url: str | None,
             origins[sid].add("discussion_keywords")
             mapped_hits.append({"rank": rank, "source_id": sid, "hit": hit})
     lexical = sorted(
-        ((lexical_score(question, s), s["source_id"]) for s in candidate_sources),
+        (
+            (lexical_score(question, s, repo=repo, extra_terms=cleaned_extra, title_weight=(
+                10 if prioritize_titles and s["kind"] in {"pr_body", "issue_body"} else 2
+            )), s["source_id"])
+            for s in candidate_sources
+        ),
         key=lambda item: (-item[0], item[1]),
     )
     for rank, (_score, sid) in enumerate((item for item in lexical if item[0] > 0), 1):
         ranks[sid] += 1 / (60 + rank)
         origins[sid].add("common_source_lexical")
+    if prioritize_titles:
+        terms = tokens(question, repo=repo, extra_terms=cleaned_extra)
+        official_titles = {}
+        for source in candidate_sources:
+            if source["kind"] in {"pr_body", "issue_body"}:
+                hits = sum(term in (source.get("title") or "").casefold() for term in terms)
+                if hits:
+                    sid = source["source_id"]
+                    ranks[sid] += 0.025 * hits
+                    origins[sid].add("official_discussion_title")
+                    if scoped_url and not source["text"].strip():
+                        mapping = discussion_mapping(source)
+                        if mapping and (number := mapping.get("number")):
+                            endpoint = "pulls" if source["kind"] == "pr_body" else "issues"
+                            url = f"https://api.github.com/repos/{repo}/{endpoint}/{number}"
+                            official_titles[url] = ranks[sid]
+        if official_titles:
+            for source in fetch_frozen_sources(scoped_url, urls=sorted(official_titles)):
+                if source["kind"] == "api_response":
+                    sid = source["source_id"]
+                    sources[sid] = source
+                    ranks[sid] = max(ranks[sid], official_titles[source["url"]])
+                    origins[sid].add("official_discussion_title")
     ordered = sorted(ranks, key=lambda sid: (-ranks[sid], sid))[:limit]
+    backend_info = {"discussion": SEARCH_BACKEND, "discussion_method": SEARCH_METHOD,
+                    "adapter": "fixed_lexical_rrf_v1",
+                    "visible_source_ids": visible_source_ids}
+    if cleaned_extra:
+        backend_info["expansion_terms"] = cleaned_extra
     return {"source_ids": ordered, "scores": dict(ranks),
             "origins": {k: sorted(v) for k, v in origins.items()},
             "raw_discussion": raw, "mapped_hits": mapped_hits,
             "matched_sources": {sid: sources[sid] for sid in ordered if sid in sources},
-            "backend": {"discussion": SEARCH_BACKEND, "discussion_method": SEARCH_METHOD,
-                        "adapter": "fixed_lexical_rrf_v1",
-                        "visible_source_ids": visible_source_ids}}
+            "backend": backend_info}
+
+
+def rank_history_threads(question, sources, extra_terms=(), raw_keywords=(), patches=None):
+    """Prefer a focused title and opening post over boilerplate found in long dependency diffs."""
+    repo = sources[0]["repo"] if sources else None
+    stats_noise = {
+        "github", "official", "release", "version", "earliest", "evidence", "merge",
+        "change", "patch", "commit", "changed", "original", "replacement", "source", "line",
+        "topic", "discussion", "history", "end", "time",
+    }
+
+    def vocabulary(text):
+        words = re.findall(r"[a-z][a-z0-9_.-]+", text.casefold())
+        out = {w.strip(".-") for w in words}
+        for word in words:
+            if word.endswith("ing") and len(word) > 5:
+                stem = word[:-3]
+                out.add(stem.rstrip(stem[-1]) + stem[-1])
+                out.add(stem + "e")
+            elif word.endswith("es") and len(word) > 4:
+                out.update((word[:-1], word[:-2]))
+            elif word.endswith("s") and len(word) > 3:
+                out.add(word[:-1])
+            elif word.endswith("ed") and len(word) > 4:
+                out.update((word[:-1], word[:-2]))
+        return out - STOPWORDS - stats_noise - repo_terms(repo)
+
+    terms = vocabulary(f"{question} {' '.join(extra_terms)} {' '.join(raw_keywords)}")
+    terms = {t for t in terms if len(t) > 2}
+    if not terms:
+        return []
+    phrases = {
+        phrase.casefold().strip()
+        for phrase in raw_keywords
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_. -]{3,46}", phrase)
+        and " " in phrase and vocabulary(phrase)
+    }
+    scored = []
+    frequency = Counter()
+    for source in sources:
+        thread = discussion_mapping(source)
+        title = str(source.get("title") or "")
+        if not thread or not title:
+            continue
+        opening = source["text"][:1800]
+        title_vocab = vocabulary(title)
+        in_title = title_vocab & terms
+        in_body = (vocabulary(opening) & terms) - in_title
+        patch = ""
+        if patches and source["kind"] == "pr_body":
+            patch = patches.get(int(thread["number"]), "")
+        in_patch = (vocabulary(patch.replace("_", " ")) & terms) - in_title - in_body
+        frequency.update(in_title | in_body | in_patch)
+        scored.append((source, thread, title, opening, in_title, in_body, in_patch))
+    weights = {t: 1 + math.log((1 + len(scored)) / (1 + n)) for t, n in frequency.items()}
+    ranked = []
+    for source, thread, title, opening, in_title, in_body, in_patch in scored:
+        if not (in_title or in_body or in_patch):
+            continue
+        score = 4 * sum(weights[t] for t in sorted(in_title)) + sum(
+            weights[t] for t in sorted(in_body)
+        )
+        score += 1.5 * sum(weights[t] for t in sorted(in_patch))
+        score += 7 * sum(phrase in title.casefold() for phrase in phrases)
+        score += 2 * sum(phrase in opening.casefold() for phrase in phrases)
+        if ("[bot]" in str(source.get("author")).casefold()
+                or re.match(r"(?i)^(?:\[[^]]+\]\s*)?bump\b", title)):
+            score *= 0.35
+        ranked.append((score, source["source_id"], int(thread["number"])))
+    return [n for _, _, n in sorted(ranked, key=lambda row: (-row[0], row[1]))]
 
 
 def seed_from_sources(package: dict, source_ids: list[str], *, limit: int = 8) -> list[str]:
@@ -348,18 +539,20 @@ def graph_sources(package: dict, paths: list[dict]) -> list[str]:
 
 
 def context_candidates(package: dict, retrieval: dict, expansion: list[str], *,
-                       question: str = "", limit: int = 40) -> list[dict]:
+                       question: str = "", limit: int = 40,
+                       extra_terms: list[str] | tuple[str, ...] | None = None) -> list[dict]:
     scores = dict(retrieval["scores"])
     for rank, sid in enumerate(expansion, 1):
         scores[sid] = scores.get(sid, 0) + 1 / (60 + rank)
     sources = {s["source_id"]: s for s in package["sources"]}
+    repo = (package.get("manifest") or {}).get("repo")
     candidates = []
     # A/B share this direct relevance ordering; graph expansion changes only the
     # second key and can add a source, rather than promote generic API/code noise.
     ordered = sorted(
         (sid for sid in scores if sid in sources),
         key=lambda sid: (
-            -direct_affinity(question, sources[sid]),
+            -direct_affinity(question, sources[sid], repo=repo, extra_terms=extra_terms),
             -scores[sid],
             sid,
         ),
@@ -481,7 +674,8 @@ def focused_history_context(package, *, kind, seeds, paths, timeline, question):
 
 def enrich_evidence(item: dict, source: dict) -> dict:
     return {**item, "url": source["url"], "author": source["author"],
-            "time": source["occurred_at"], "text_sha256": source["text_sha256"]}
+            "time": source["occurred_at"], "text_sha256": source["text_sha256"],
+            "source_kind": source["kind"], "trust_tier": source["trust_tier"]}
 
 
 def context_evidence(fragment: dict, dataset: str, source: dict) -> dict:

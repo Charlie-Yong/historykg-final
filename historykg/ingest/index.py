@@ -123,12 +123,30 @@ SEARCH_BACKEND = "historykg.collector.search_history"
 SEARCH_METHOD = "discussion_keywords_v1"
 _STOPWORDS = set(
     "a an the in of to for and or on at as is was were are be with this that "
-    "what why how when where does did which please explain".split()
+    "what why how when where does did which please explain "
+    "pr prs issue issues pull request github".split()
 )
+_ISO_TIMESTAMP = re.compile(r"\b\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})\b", re.IGNORECASE)
+
+
+def repo_terms(repo: str | None) -> set[str]:
+    """Extract low-information owner/repository name tokens without repo hardcoding."""
+    if not repo:
+        return set()
+    parts: set[str] = set()
+    for segment in repo.casefold().split("/"):
+        segment = segment.strip()
+        if len(segment) >= 2:
+            parts.add(segment)
+            for sub in re.split(r"[-_.]+", segment):
+                if len(sub) >= 2:
+                    parts.add(sub)
+    return parts
 
 
 def _words(text: str):
-    for word in re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.casefold()):
+    cleaned = _ISO_TIMESTAMP.sub(" ", text)
+    for word in re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", cleaned.casefold()):
         if "\u3400" <= word[0] <= "\u9fff":
             yield from (word[i : i + 2] for i in range(max(1, len(word) - 1)))
         elif word not in _STOPWORDS:
@@ -136,7 +154,9 @@ def _words(text: str):
 
 
 def search(engine: Engine, repo: str, question: str, limit: int) -> list[dict]:
-    terms = set(_words(question))
+    all_terms = set(_words(question))
+    primary_terms = all_terms - repo_terms(repo)
+    terms = primary_terms if primary_terms else all_terms
     numbers = {int(value) for value in re.findall(r"#\s*(\d+)\b", question)}
     hits = []
     with engine.connect() as conn:

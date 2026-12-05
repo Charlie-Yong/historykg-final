@@ -1,12 +1,16 @@
 {
+  "agent": {
+    "max_steps": 6,
+    "reasoning_effort": "low"
+  },
   "answer": {
     "citation_style": "passage_numbers",
     "max_output_tokens": 8192,
-    "max_retries": 2,
+    "max_retries": 0,
     "model_id": "deepseek-flash",
     "route": "bailian/deepseek-v4.1-flash-1017",
     "thinking": "disabled",
-    "timeout_seconds": 120
+    "timeout_seconds": 30
   },
   "budget": {
     "ledger_path": ".local/itsdangerous-final/answer-usage.sqlite3",

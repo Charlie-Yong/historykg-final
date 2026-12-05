@@ -23,8 +23,11 @@ def resume(job_id):
     return pipeline.resume_build(job_id, config=pipeline.load_config())
 
 
-def ask(dataset_id, question, kind="search", *, answer_mode=None):
-    filters = {"answer_mode": answer_mode} if answer_mode else {}
+def ask(dataset_id, question, kind="search", *, answer_mode="kg_agent"):
+    answer_mode = answer_mode or "kg_agent"
+    if answer_mode == "evidence":
+        answer_mode = "evidence_only"
+    filters = {"answer_mode": answer_mode}
     result = query(
         QueryRequest_v1(dataset_id=dataset_id, question=question, kind=kind, filters=filters),
         config=pipeline.query_config(pipeline.load_config()),

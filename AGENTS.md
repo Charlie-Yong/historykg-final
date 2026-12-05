@@ -1,8 +1,8 @@
-# HistoryKG 期末仓库协作说明
+# HistoryKG 期末仓库协作说明（v13）
 
-- 从 [README.md](README.md) 和 [材料说明](demo/final/材料说明.md) 了解工作入口。课程实验口径为 HistoryKG v2，脱敏彩排候选为 v11。采用课程个人工作区的规则，在该目录工作时读取外层 `AGENTS.md`。
-- 用通俗中文说明实际做了什么、图谱为什么能帮到这道题、原文如何核对。期末报告、课件、现场操作与评测汇总要使用一致的版本和计分口径。未执行的检查标明待测。
-- 现场问答需要能出新题的工作台。离线回放覆盖已录制的题。只读取和静态分析被研究仓库的源码。
-- 成员真实身份、互评、模型凭据、完整上游 clone、私有评测、冻结彩排包和课程提交包只保存在本机。发布前核对待提交内容。推送、付费评测、定稿或改写历史按用户授权执行。
-- 维护沿用既有接口和锁定依赖。跑 `python -m pytest -q`，涉及图谱时用隔离 Neo4j 运行相应集成测试。保留各冻结基线的独立口径。
-- 原六人协作契约、贡献记录和开发历史均可追溯到[原公开仓](https://github.com/Charlie-Yong/relore-kg-archaeologist/tree/486448b77e7905c670e049418923d9e51c2cecb2)。期初和期中材料按原样归档。
+- 本仓库（`Charlie-Yong/historykg-final`，`main` 分支）承载复旦《知识图谱概念与技术》2026 秋第九组「GitHub 项目考古学家 / HistoryKG」的 **v13 新版图谱 Agent 脱敏主线**，完整保留早期 HistoryKG v2 / v11 的历史提交记录与基线实验口径。
+- 从 [README.md](README.md) 和 [材料说明](demo/final/材料说明.md) 了解入口；在本地课程个人工作区维护时同时遵循外层 `AGENTS.md`，且仓库内 `.md` 文件严禁写入本机绝对路径。
+- v13 核心架构：以 **Neo4j 5.26 显式知识图谱（9 类实体、14 类关系）** 为核心导航，结合 SQLite 标题/全文索引与便携冻结 Git 核验回执（`git-evidence.jsonl`），通过 5 个跨仓库通用本地只读工具（`historykg/query/agent_tools.py`）和结构化多步思考查证引擎（`historykg/query/agent.py`）支持「智能图谱查证（默认推荐）」「快速单轮回答」「只查证据（可离线，严格 0 模型调用）」三档模式。
+- 严格守住证据防线：只读冻结原文池、Unicode 字符区间逐字核验、五级证据分层（`ClaimsToClose` ≠ `Closes` ≠ `MergedAs` ≠ `ReachableIn`；同文件定义 ≠ 本次提交改动），历史实验与新版实验独立留档不混口径。
+- 成员真实姓名、学号、互评、模型凭据、完整上游 clone、私有评测、冻结彩排包与课程实名提交包严禁进入本 Git 仓库（提交与推送前须通过 `tools/check_public_privacy.py --staged --require-roster` 扫描 0 错误）。
+- 开发回归：`python -m pytest -q`；涉及图谱集成测试时请使用隔离 Neo4j 端口，勿污染运行中的演示数据。原六人协作契约与开发历史可追溯到[原公开仓](https://github.com/Charlie-Yong/relore-kg-archaeologist/tree/486448b77e7905c670e049418923d9e51c2cecb2)。

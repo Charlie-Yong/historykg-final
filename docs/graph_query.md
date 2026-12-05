@@ -3,6 +3,14 @@
 接口契约1.4.2；兼容1.4.1冻结记录。讨论索引和图谱读取同一套冻结来源。
 Neo4j存储实体/关系与冻结来源、证据；本模块不采集、不推断新事实。
 
+## 自主查证与单轮查询入口
+
+请求在 `filters.answer_mode` 选模式。默认 `kg_agent`，在 Neo4j 查局部实体和一至两跳关系，再读 SQLite 冻结原文或便携 Git 回执。`text_agent` 只通过原文检索导航，使用同一套模型和引文检查。`fast` 保留单轮接口，`evidence_only` 或旧名 `evidence` 只检索证据。界面只展示 `kg_agent`、`fast`、`evidence_only` 三档；`deep` 仅保留服务端旧接口兼容。
+
+多轮查证通过现有网关记录每次请求、缓存和账本。配置 `agent.reasoning_effort` 可设为 `low`（默认）、`medium`、`high` 或 `none`。`agent.max_steps` 可设为 1–6。每轮工具输出有字符预算，返回 `continuation` 时可续读当前页，目标自己的 `offset` 用于翻到下一页。模型未看到的片段编号不能引用。
+
+返回 `investigation_trace` 记录每轮工具、命中实体和路径、新增证据、耗时与 token。原有 `claims`、`evidence` 和 `paths` 字段仍可供工作台消费。便携 `git-evidence.jsonl` 可提供全量正式版核验、第一父提交补丁以及默认分支可读文本快照。过大的补丁保留有截断标注的前缀和完整文件统计。旧冻结包若无便携回执，可查询已有的 Git 记录，可用范围以返回状态为准。
+
 ## 2026-11-26 v2 升级摘要
 
 - **默认按需子图检索（`cypher_subgraph`）**：`historykg/graph/store.py` 新增分批事务写入（500 sources / 1000 实体与边分块，含 `HGEntity`/`HGSource` 复合范围索引）、`targeted_cypher_paths` 迭代加深局部子图查询（hop=1..3）、以及 `SQLite FTS5` trigram 原文检索；`snapshot` 全图模式保留作对照基准。
@@ -21,7 +29,8 @@ config = {
 }
 loaded = load_dataset("data/<dataset_id>", config=config)
 assert loaded["graph_ready"] and loaded["retrieval_ready"]
-result = query({"dataset_id": loaded["dataset_id"], "question": "这个改动为什么做？"},
+result = query({"dataset_id": loaded["dataset_id"], "question": "这个改动为什么做？",
+                "filters": {"answer_mode": "fast"}},
                config=config)
 print(result.model_dump(mode="json"))
 ```

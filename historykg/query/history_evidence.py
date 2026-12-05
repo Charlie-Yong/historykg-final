@@ -10,9 +10,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from urllib.parse import quote
 
+from historykg.ingest.github import discussion_mapping
 from historykg.io import graphql_issue_closed_by
 
-from .retrieval import PATH_PATTERN, decision_terms
+from .frozen_git import git_receipts
+from .retrieval import PATH_PATTERN, decision_terms, tokens
 
 NUMBER = re.compile(r"(?:#\s*|\b(?:issue|pr|pull request)\s+)(\d+)(?![0-9])", re.I)
 VERSION = re.compile(
@@ -73,13 +75,17 @@ TRACE = re.compile(
     re.I,
 )
 CHANGE_DETAIL = re.compile(
-    r"改[动了]|修改|改过|变更|什么文件|哪些文件|差异|文件列表|"
+    r"改[动了]|修改|改过|变更|什么文件|哪些文件|差异|文件列表|逐行|新增行|补丁|"
     r"实现了?什么|修复了?什么|做了?什么|干了?什么|重构了?什么|新增了?什么|添加了?什么|"
     r"移除了?什么|删除了?什么|涉及(?:什么|哪些)?(?:源码|源文件|文件|模块|测试|代码)|"
     r"源[码文]|测试文件|"
     r"\b(?:diff|files?|changed?|modif\w*|refactor\w*|touch(?:ed|es)?)\b|"
     r"\bwhat\s+(?:did|does)\b.{0,32}\b(?:do|fix|implement|add|remove|change|modify|touch)\b",
     re.I,
+)
+LINE_DIFF = re.compile(
+    r"逐行|新增行|删除行|哪一行|哪几行|行级|补丁|\bdiff\b|"
+    r"\bpatch\b|\b(?:added|removed|changed) lines?\b", re.I,
 )
 SHA = re.compile(r"[0-9a-f]{40}")
 PYTHON_METHOD = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)(?![\w.])", re.ASCII)
@@ -89,6 +95,17 @@ CUTOFF = re.compile(
     re.I,
 )
 CLOSURE = re.compile(r"关闭|关掉|\bclos(?:e[sd]?|ing)\b", re.I)
+STATUS_OR_CHANGE_LOOKUP = re.compile(
+    r"合并|合入|合进|提交|关闭|关掉|提案|提议|改动|改了|修改|文件|差异|落实|落地|"
+    r"\b(?:merg(?:e[ds]?|ing)|clos(?:e[sd]?|ing)|commit|sha|proposal|"
+    r"pr|pull\s+request|diff|chang(?:e[ds]?|ing))\b",
+    re.I,
+)
+RELEASE_LIST_OVERVIEW = re.compile(
+    r"(?:有哪些|有多少|列出|全部|所有|历次|历史|最近).{0,8}(?:正式版|官方版本|releases?\b)|"
+    r"(?:正式版|官方版本|releases?\b).{0,12}(?:清单|列表|有哪些|分别.{0,8}(?:什么时候|哪天|何时))",
+    re.I,
+)
 
 
 def _is_release_membership_question(question):
@@ -96,11 +113,14 @@ def _is_release_membership_question(question):
     return bool(RELEASE_MEMBERSHIP.search(cleaned))
 
 
+is_release_membership_question = _is_release_membership_question
+
+
 def search_intent(question):
-    if NUMBER.search(question):
+    if NUMBER.search(question) or SHA.search(SNAPSHOT.sub("", question)):
         if _is_release_membership_question(question):
             return "membership"
-        if TRACE.search(question):
+        if TRACE.search(question) or CHANGE_DETAIL.search(question):
             return "change"
         return None
     if VERSION.search(_NON_RELEASE_VERSION.sub(" ", question)):
@@ -115,6 +135,19 @@ def search_intent(question):
         return "code"
     if DECISION_INTENT.search(question):
         return "decision"
+    return None
+
+
+def inferred_search_intent(question):
+    """Infer status/membership/release lookup intent when a natural question omits explicit IDs."""
+    if search_intent(question) is not None:
+        return None
+    if RELEASE_LIST_OVERVIEW.search(question):
+        return "release"
+    if _is_release_membership_question(question):
+        return "membership"
+    if STATUS_OR_CHANGE_LOOKUP.search(question):
+        return "change"
     return None
 
 
@@ -218,9 +251,8 @@ def official_closure_passages(package, paths, subject_ids):
     return list(passages.values())
 
 
-def release_fragment(row, source, start, end, compact):
-    text = source["text"]
-    obj = text[start:end]
+def _release_fields(source, start, end):
+    obj = source["text"][start:end]
     # Decode only the object's own keys and values, retaining their original offsets.
     decoder = json.JSONDecoder()
     fields = {}
@@ -237,6 +269,11 @@ def release_fragment(row, source, start, end, compact):
         _, value_end = decoder.raw_decode(obj, value_start)
         fields[key] = (pos, value_end)
         pos = value_end
+    return fields
+
+
+def release_fragment(row, source, start, end, compact):
+    fields = _release_fields(source, start, end)
     selected = [
         fields[k] for k in ("tag_name", "draft", "prerelease", "published_at") if k in fields
     ]
@@ -259,9 +296,54 @@ def release_fragment(row, source, start, end, compact):
     return fragment(source, start + a, start + b, title, detail_url)
 
 
-def python_method_passages(sources, repo, question):
+def _release_detail_passages(records, question):
+    creation = bool(re.search(r"创建|建档|created_at|\bcreated\b", question, re.I))
+    notes = bool(re.search(
+        r"公告|发布说明|发版说明|更新说明|\brelease notes?\b|\bchangelog\b", question, re.I
+    ))
+    if not creation and not notes:
+        return []
+    result = []
+    for row, source, start, end in records:
+        fields = _release_fields(source, start, end)
+        url = row.get("html_url") or source["url"]
+        tag = row["tag_name"]
+        if creation and row.get("created_at") and "created_at" in fields:
+            created = instant(row["created_at"])
+            published = instant(row["published_at"])
+            if created is not None and published is not None:
+                seconds = int((published - created).total_seconds())
+                left, right = fields["created_at"]
+                result.append(fragment(
+                    source, start + left, start + right,
+                    f"{tag} · GitHub 记录创建时间 · 距公开发布 {seconds} 秒", url,
+                ))
+        if notes and "body" in fields and isinstance(row.get("body"), str) and row["body"].strip():
+            left, right = fields["body"]
+            result.append(fragment(
+                source, start + left, start + min(right, left + 1350),
+                f"{tag} · GitHub 发布公告正文", url,
+            ))
+    return result
+
+
+def python_method_passages(sources, repo, question, *, symbol_hints=None):
     paths = {p for p in PATH_PATTERN.findall(question) if p.endswith(".py")}
     methods = set(PYTHON_METHOD.findall(PATH_PATTERN.sub("", question)))
+    hint_pairs: set[tuple[str, str]] = set()
+    hint_names: set[str] = set()
+    for sym in symbol_hints or ():
+        if not isinstance(sym, str) or not sym.strip():
+            continue
+        cleaned = sym.strip()
+        if "." in cleaned:
+            cls_name, meth_name = cleaned.split(".", 1)
+            hint_pairs.add((cls_name, meth_name))
+            hint_names.add(cls_name)
+            hint_names.add(meth_name)
+        else:
+            hint_names.add(cleaned)
+    methods |= hint_pairs
     snapshots = SNAPSHOT.findall(question)
     commits = {found[0] for value in snapshots if (found := SHA.search(value))}
     if not snapshots:
@@ -279,10 +361,23 @@ def python_method_passages(sources, repo, question):
     commit = next(iter(commits))
     base = f"https://github.com/{repo}/blob/{commit}/"
     urls = {base + path for path in paths}
-    passages = []
+    if not urls and not methods and not hint_names:
+        return []
+    candidate_sources = []
     for source in sources:
-        if source["kind"] != "code" or source["url"] not in urls:
+        if source["kind"] != "code":
             continue
+        if urls:
+            if source["url"] in urls:
+                candidate_sources.append((0, source))
+        elif source["url"].startswith(base) and source["url"].endswith(".py"):
+            rel_path = source["url"][len(base) :]
+            is_test = rel_path.startswith("tests/") or "/test_" in rel_path
+            candidate_sources.append((1 if is_test else 0, source))
+    candidate_sources.sort(key=lambda item: (item[0], item[1]["url"]))
+    passages = []
+    seen_urls: set[str] = set()
+    for _, source in candidate_sources:
         try:
             tree = ast.parse(source["text"])
         except (SyntaxError, ValueError):
@@ -290,21 +385,47 @@ def python_method_passages(sources, repo, question):
         offsets = [0]
         for line in source["text"].splitlines(keepends=True):
             offsets.append(offsets[-1] + len(line))
+
+        def _append_node(node, label_name, max_chars=None, *, src=source, line_offsets=offsets):
+            start_off = line_offsets[node.lineno - 1]
+            end_off = line_offsets[node.end_lineno]
+            if max_chars is not None and end_off - start_off > max_chars:
+                end_off = start_off + max_chars
+            line_url = f"{src['url']}#L{node.lineno}-L{node.end_lineno}"
+            if line_url in seen_urls:
+                return
+            seen_urls.add(line_url)
+            passages.append(fragment(
+                src, start_off, end_off,
+                f"{label_name} · {line_url}", line_url,
+            ))
+
         for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for member in node.body:
-                if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if (node.name, member.name) in methods or (
-                    not methods and member.name.startswith(("load", "dump"))
-                ):
-                    line_url = f"{source['url']}#L{member.lineno}-L{member.end_lineno}"
-                    passages.append(fragment(
-                        source, offsets[member.lineno - 1], offsets[member.end_lineno],
-                        f"{node.name}.{member.name} · {line_url}", line_url,
-                    ))
-    return passages
+            if isinstance(node, ast.ClassDef):
+                class_matched = node.name in hint_names
+                matched_member = False
+                for member in node.body:
+                    if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    if (
+                        (node.name, member.name) in methods
+                        or (class_matched and member.name in hint_names)
+                        or (urls and not methods and not hint_names
+                            and member.name.startswith(("load", "dump")))
+                    ):
+                        _append_node(member, f"{node.name}.{member.name}")
+                        matched_member = True
+                if not urls and class_matched and not matched_member:
+                    _append_node(node, node.name, max_chars=2400)
+            elif (
+                not urls
+                and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name in hint_names
+            ):
+                _append_node(node, node.name)
+        if not urls and len(passages) >= 4:
+            break
+    return passages[:6] if not urls else passages
 
 
 def targeted_paths(package, identities, intent, depth, limit):
@@ -386,7 +507,7 @@ def _ancestry_record(index_data, row, merge_sha):
         end = walk["text"].index("]", start) + 1
     title = f"{tag} → {tip}，单标签 git rev-list 共 {len(shas)} 项；{verdict} {merge_sha}"
     url = f"https://github.com/{walk['repo']}/compare/{merge_sha}...{quote(tag, safe='')}"
-    return contains, fragment(walk, start, end, title, url)
+    return (contains if contains or closed else None), fragment(walk, start, end, title, url)
 
 
 def ancestry_fragments(sources, releases, merge_sha):
@@ -398,21 +519,103 @@ def ancestry_fragments(sources, releases, merge_sha):
             yield record[1]
 
 
-def historical_passages(package, question, intent, paths):
+def _portable_git_passages(package, question, *, formal_scope, want_patch, confirmed_prs,
+                           explicit_numbers, rank_map, pr_titles):
+    """Keep each official merge record adjacent to its checked releases or changed lines."""
+    manifest = package["manifest"]
+    index = git_receipts(
+        package.get("dataset_dir"), dataset_id=manifest.get("dataset_id", ""),
+        repo=manifest["repo"],
+    )
+    if not index:
+        return []
+    exact_hints = {
+        m.group().casefold() for m in _NON_RELEASE_VERSION.finditer(question)
+    }
+    ranked = sorted(confirmed_prs, key=lambda number: (
+        number not in explicit_numbers,
+        -sum(h in pr_titles.get(number, "").casefold() for h in exact_hints),
+        rank_map.get(number, len(rank_map)),
+        int(number),
+    ))
+    explicit_shas = set(SHA.findall(SNAPSHOT.sub("", question)))
+    excerpt_terms = tokens(question, repo=manifest["repo"])
+    result = []
+    seen = set()
+
+    def append(source, start, end, title, rank):
+        if source["source_id"] not in seen:
+            package["sources"].append(source)
+            seen.add(source["source_id"])
+        result.append({
+            **fragment(source, start, end, title, source["url"]),
+            "git_check_rank": rank, "portable_git_check": source["git_metadata"]["check"],
+        })
+
+    candidates = [(confirmed_prs[num][0], confirmed_prs[num][1]) for num in ranked[:3]]
+    if explicit_shas:
+        candidates = [(sha, next((items for rev, items in candidates if rev == sha), []))
+                      for sha in sorted(explicit_shas)]
+    for rank, (sha, api_items) in enumerate(candidates):
+        release = index.get((sha, "release_membership")) if formal_scope else None
+        patch = index.get((sha, "first_parent_patch")) if want_patch else None
+        if not release and not patch:
+            continue
+        result.extend({**item, "git_check_rank": rank} for item in api_items)
+        if release:
+            append(release, 0, len(release["text"]), f"冻结正式版逐一核对 · {sha}", rank)
+        if patch:
+            raw = patch["text"]
+            starts = [m.start() for m in re.finditer(r"(?m)^diff --git ", raw)]
+            files = list(zip(starts, [*starts[1:], len(raw)], strict=True)) if starts else []
+            files.sort(key=lambda bounds: (
+                -sum(t in raw[bounds[0]:bounds[1]].casefold() for t in excerpt_terms),
+                bounds[0],
+            ))
+            for left, right in files[:2]:
+                # The prefix contains the file path and keeps complete patch lines.
+                if right - left > 1200:
+                    end = raw.rfind("\n", left, left + 1200)
+                    right = end + 1 if end >= left else left
+                if right > left:
+                    append(patch, left, right, f"Git 逐行补丁（第一父提交 → {sha}）", rank)
+    return result
+
+
+def historical_passages(
+    package,
+    question,
+    intent,
+    paths,
+    *,
+    extra_numbers=None,
+    needs_diff=False,
+    symbol_hints=None,
+    topic_terms=(),
+):
     """A and B share direct lookups. Only recorded graph paths supply additional subjects."""
     sources = package["sources"]
     repo = package["manifest"]["repo"]
     if intent == "code":
-        return python_method_passages(sources, repo, question)
+        return python_method_passages(sources, repo, question, symbol_hints=symbol_hints)
     base = "https://api.github.com/repos/" + repo
-    numbers = set(NUMBER.findall(question))
+    explicit_numbers = set(NUMBER.findall(question))
+    ordered_extra = [str(n) for n in (extra_numbers or ()) if str(n).isdigit()]
+    extra_set = set(ordered_extra)
+    numbers = explicit_numbers | extra_set
+    inferred_only = bool(extra_set) and not explicit_numbers
+    rank_map = {n: idx for idx, n in enumerate(ordered_extra)}
     graph_ids = {n for path in paths for n in path["entity_ids"]}
-    if intent == "decision" and not graph_ids:
+    if intent == "decision" and not (graph_ids or numbers):
         return []
-    graph_prs, commits = set(), set()
+    graph_prs, commits, pr_titles = set(), set(), {}
     for entity in package["entities"]:
-        if entity["id"] in graph_ids and entity["type"] == "PullRequest":
-            graph_prs.add(str(entity["properties"].get("number", entity["key"])))
+        if entity["type"] == "PullRequest":
+            pr_num = str(entity["properties"].get("number", entity["key"]))
+            if entity["properties"].get("title"):
+                pr_titles[pr_num] = str(entity["properties"]["title"])
+            if entity["id"] in graph_ids:
+                graph_prs.add(pr_num)
         if entity["id"] in graph_ids and entity["type"] == "Commit":
             commits.add(entity["properties"].get("sha", entity["key"]))
     cutoff_match = CUTOFF.search(question)
@@ -443,12 +646,23 @@ def historical_passages(package, question, intent, paths):
         releases.sort(key=lambda rec: (instant(rec[0]["published_at"]), rec[0]["tag_name"]))
         if intent == "release":
             if releases:
-                return [release_fragment(*r, compact=False) for r in releases]
+                originals = [release_fragment(*r, compact=False) for r in releases]
+                return [*originals, *_release_detail_passages(releases, question)]
             official = sorted(
                 (r for r in records if not r[0].get("prerelease")),
                 key=lambda rec: (instant(rec[0]["published_at"]), rec[0]["tag_name"]),
                 reverse=True,
             )
+            if not tags:
+                # Overview query (e.g. "有哪些正式版，分别什么时候发布") without a specific tag.
+                excerpts = [release_fragment(*r, compact=True) for r in official[:10]]
+                if excerpts:
+                    versions = ", ".join(r[0]["tag_name"] for r in official[:10])
+                    excerpts[0]["title"] = (
+                        f"已冻结 GitHub Releases 正式版清单（共 {len(official)} 条，按发布倒序）："
+                        f"{versions}。{excerpts[0]['title']}"
+                    )
+                return [*excerpts, *_release_detail_passages(official[:8], question)]
             excerpts = [release_fragment(*r, compact=True) for r in official[:7]]
             if excerpts:
                 versions = ", ".join(r[0]["tag_name"] for r in official[:7])
@@ -458,31 +672,64 @@ def historical_passages(package, question, intent, paths):
                     f"共 {len(official)} 条，结论限于该清单。"
                     f"所问版本在已冻结记录中未找到。{excerpts[0]['title']}"
                 )
-            return excerpts
+            return [*excerpts, *_release_detail_passages(official[:7], question)]
+    confirmed_prs = {}
     primary_pr_api = []
     secondary_pr_api = []
     primary_body_frags = []
     secondary_body_frags = []
+    ranked_pr_api = []
+    ranked_body_frags = []
+    discussion_fragments = []
+    topic = tokens(question, repo=repo, extra_terms=topic_terms)
+    english_topics = {
+        term for term in topic if re.fullmatch(r"[a-z][a-z0-9_.-]{2,}", term)
+    } - {"official", "release", "version", "commit", "patch", "utc", "merge", "github"}
+    body_limit = 1200 if inferred_only else 1500
     for source in sources:
         if (
             source["kind"] in {"issue_body", "pr_body"}
             and source["url"].rsplit("/", 1)[-1] in numbers | graph_prs
         ):
             if source["text"] and intent != "decision":
-                item = fragment(source, 0, min(1500, len(source["text"])), source.get("title"))
+                num = source["url"].rsplit("/", 1)[-1]
+                item = fragment(
+                    source, 0, min(body_limit, len(source["text"])), source.get("title")
+                )
                 if intent == "membership":
-                    if source["url"].rsplit("/", 1)[-1] in numbers:
-                        primary_body_frags.append(item)
+                    if num in numbers:
+                        primary_body_frags.append((rank_map.get(num, 999), num, item))
                     else:
-                        secondary_body_frags.append(item)
+                        secondary_body_frags.append((rank_map.get(num, 999), num, item))
+                elif inferred_only:
+                    ranked_body_frags.append((rank_map.get(num, 999), num, item))
                 else:
                     fragments.append(item)
+        if (
+            intent in {"membership", "decision", "change"}
+            and source["kind"] in {"comment", "review", "review_comment"}
+            and english_topics
+        ):
+            mapped = discussion_mapping(source)
+            num = str(mapped["number"]) if mapped is not None else ""
+            if num in numbers | graph_prs:
+                text = source["text"]
+                hits = sorted({text.casefold().find(term) for term in english_topics} - {-1})
+                if hits:
+                    left, right = max(0, hits[0] - 220), min(len(text), hits[0] + 520)
+                    discussion_fragments.append((
+                        rank_map.get(num, 999), -len(hits), source["source_id"],
+                        fragment(source, left, right, source.get("title")),
+                    ))
         if source["kind"] != "api_response" or not source["url"].startswith(base + "/pulls/"):
             continue
         number = source["url"][len(base + "/pulls/") :]
         if number not in numbers | graph_prs:
             continue
         raw = source["text"]
+        pr_record = json.loads(raw)
+        if pr_record.get("title"):
+            pr_titles.setdefault(number, pr_record["title"])
         block = re.search(
             r'(?m)^  "merge_commit_sha": [^\n]+,'
             r'(?:\n  "(?:mergeable|mergeable_state|merged)": [^\n]+,)*\n  "merged_at": [^\n]+',
@@ -490,14 +737,49 @@ def historical_passages(package, question, intent, paths):
         )
         if block:
             # Include PR number in the GitHub endpoint and both merge fields in one quote.
-            item = {**fragment(source, *block.span()), "acquisition_source": "pr_api_lookup"}
+            pr_label = (
+                f"PR #{number} · {pr_titles[number]}" if number in pr_titles else f"PR #{number}"
+            )
+            detail_url = f"https://github.com/{repo}/pull/{number}"
+            merge_title = f"{pr_label} · GitHub 官方合并状态" if inferred_only else None
+            item = {
+                **fragment(
+                    source,
+                    *block.span(),
+                    title=merge_title,
+                    detail_url=detail_url if inferred_only else None,
+                ),
+                "acquisition_source": "pr_api_lookup",
+            }
+            pr_evidence = [item]
+            merged_sha = pr_record.get("merge_commit_sha") or ""
+            if pr_record.get("merged") is True and SHA.fullmatch(merged_sha):
+                confirmed_prs[number] = (merged_sha, pr_evidence)
+            if (
+                intent in {"change", "membership"}
+                and '\n  "merged": false,' in block.group()
+            ):
+                # GitHub's merge fields do not say whether an unmerged PR is open or closed.
+                state = re.search(r'(?m)^  "state": "(?:open|closed)"', raw)
+                if state:
+                    pr_evidence.append({
+                        **fragment(
+                            source,
+                            *state.span(),
+                            f"{pr_label} · GitHub 官方状态",
+                            detail_url=detail_url if inferred_only else None,
+                        ),
+                        "acquisition_source": "pr_api_lookup",
+                    })
             if intent == "membership":
                 if number in numbers:
-                    primary_pr_api.append(item)
+                    primary_pr_api.append((rank_map.get(number, 999), number, pr_evidence))
                 else:
-                    secondary_pr_api.append(item)
+                    secondary_pr_api.append((rank_map.get(number, 999), number, pr_evidence))
+            elif inferred_only:
+                ranked_pr_api.append((rank_map.get(number, 999), number, pr_evidence))
             else:
-                fragments.append(item)
+                fragments.extend(pr_evidence)
 
     def _diff_fragments(max_chars=3200):
         matched_sources = []
@@ -540,9 +822,11 @@ def historical_passages(package, question, intent, paths):
         return diff_frags
 
     if intent == "membership":
-        fragments.extend(primary_pr_api)
-        fragments.extend(secondary_pr_api)
-        if commits and CHANGE_DETAIL.search(question):
+        for _, _, items in sorted(primary_pr_api, key=lambda x: (x[0], x[1])):
+            fragments.extend(items)
+        for _, _, items in sorted(secondary_pr_api, key=lambda x: (x[0], x[1])):
+            fragments.extend(items)
+        if commits and (CHANGE_DETAIL.search(question) or needs_diff):
             diff_max = 1600 if len(commits) == 1 else max(500, 1800 // len(commits))
             fragments.extend(_diff_fragments(max_chars=diff_max))
         sorted_commits = sorted(commits)
@@ -619,8 +903,10 @@ def historical_passages(package, question, intent, paths):
         for idx in priority_indices:
             fragments.append(release_fragment(*releases[idx], compact=True))
             fragments.extend(priority_ancestry.get(idx, ()))
-        fragments.extend(primary_body_frags)
-        fragments.extend(secondary_body_frags)
+        for _, _, item in sorted(primary_body_frags, key=lambda x: (x[0], x[1])):
+            fragments.append(item)
+        for _, _, item in sorted(secondary_body_frags, key=lambda x: (x[0], x[1])):
+            fragments.append(item)
         remaining_indices = [idx for idx in range(len(releases)) if idx not in priority_set]
         for idx in remaining_indices:
             fragments.append(release_fragment(*releases[idx], compact=True))
@@ -628,14 +914,48 @@ def historical_passages(package, question, intent, paths):
             fragments.extend(secondary_ancestry.get(idx, ()))
         for idx in remaining_indices:
             fragments.extend(secondary_ancestry.get(idx, ()))
+    elif inferred_only:
+        for _, _, items in sorted(ranked_pr_api, key=lambda x: (x[0], x[1])):
+            fragments.extend(items)
+        for _, _, item in sorted(ranked_body_frags, key=lambda x: (x[0], x[1])):
+            fragments.append(item)
+        diff_max = 1200 if len(commits) > 1 else 2400
+        fragments.extend(_diff_fragments(max_chars=diff_max))
     else:
         fragments.extend(_diff_fragments(max_chars=3200))
+    want_patch = bool(needs_diff or LINE_DIFF.search(question))
+    formal_scope = intent == "membership" and not cutoff_match
+    if formal_scope or want_patch:
+        portable = _portable_git_passages(
+            package, question, formal_scope=formal_scope, want_patch=want_patch,
+            confirmed_prs=confirmed_prs, explicit_numbers=explicit_numbers,
+            rank_map=rank_map, pr_titles=pr_titles,
+        )
+        leading = [item for item in portable if item.get("git_check_rank") == 0]
+        others = [item for item in portable if item.get("git_check_rank") != 0]
+        prioritize_discussion = bool(portable) and (
+            inferred_only or re.search(r"讨论|评审|评论|reason|review|comments?", question, re.I)
+        )
+        body_items = sorted(primary_body_frags or ranked_body_frags, key=lambda item: item[:2])
+        discussions = sorted(discussion_fragments, key=lambda item: item[:3])
+        fragments = [
+            *leading,
+            *(item[-1] for item in body_items[:2] if prioritize_discussion),
+            *(item[-1] for item in discussions[:3] if prioritize_discussion),
+            *others, *fragments,
+        ]
     return fragments
 
 
-def decision_paths(package, question, limit=12, *, include_change_paths=True):
+def decision_paths(package, question, limit=12, *, include_change_paths=True, extra_terms=None):
     """Select decisions by general IDF-weighted topic match, then expand 1-hop."""
-    topic = decision_terms(question)
+    repo = (package.get("manifest") or {}).get("repo")
+    topic = decision_terms(question, repo=repo)
+    extra_topic = (
+        decision_terms(" ".join(str(t) for t in extra_terms), repo=repo)
+        if extra_terms
+        else set()
+    )
     entities = {e["id"]: e for e in package["entities"]}
     sources = {s["source_id"]: s for s in package["sources"]}
     evidence = {e["evidence_id"]: e for e in package["evidence"]}
@@ -718,6 +1038,16 @@ def decision_paths(package, question, limit=12, *, include_change_paths=True):
             if not (topic <= all_t):
                 continue
             rel_score = score_decision(decision["id"], props, topic)
+            if extra_topic:
+                rel_score += sum(0.6 * idf.get(t, 1.0) for t in (extra_topic - topic) & all_t)
+        elif extra_topic:
+            matched = extra_topic & all_t
+            if not matched:
+                continue
+            min_hits = min(2, len(extra_topic))
+            if len(matched) < min_hits and not any(idf.get(t, 0.0) >= 3.0 for t in matched):
+                continue
+            rel_score = score_decision(decision["id"], props, matched)
         else:
             if asks_rejected and props.get("status") != "rejected":
                 continue
@@ -748,15 +1078,12 @@ def decision_paths(package, question, limit=12, *, include_change_paths=True):
     for row in sorted(seed_rows):
         distinct.setdefault((row[3].get("subject_id"), row[3].get("status")), row)
 
-    effective_limit = min(limit, 8) if topic else limit
-    seed_chosen = list(distinct.values())
-    if topic and len(seed_chosen) > effective_limit:
-        seed_chosen = seed_chosen[:effective_limit]
-    else:
-        seed_chosen = seed_chosen[:effective_limit]
+    active_topic = topic or extra_topic
+    effective_limit = min(limit, 8) if active_topic else limit
+    seed_chosen = list(distinct.values())[:effective_limit]
 
     # Stage 2: 1-hop graph neighbors + high-IDF co-topic expansion from top seed decisions.
-    if topic and seed_chosen:
+    if active_topic and seed_chosen:
         top_seeds = seed_chosen[:4]
         linked_subjects = {
             neighbor
@@ -769,7 +1096,7 @@ def decision_paths(package, question, limit=12, *, include_change_paths=True):
             title_t, stmt_t, _, _ = doc_meta[
                 next(d for _, _, d, pr in seed_chosen[:4] if pr is props)
             ]
-            for t in (title_t | stmt_t) - topic:
+            for t in (title_t | stmt_t) - active_topic:
                 if 2 <= df.get(t, 0) <= rare_cutoff and idf.get(t, 1.0) >= 3.0:
                     rare_freq[t] += 1
         shared_rare = {t: freq for t, freq in rare_freq.items() if freq >= 2}
@@ -781,7 +1108,7 @@ def decision_paths(package, question, limit=12, *, include_change_paths=True):
                 key=lambda x: (-x[1], x[0]),
             )[:6]
         }
-        long_topic = {t for t in topic if len(t) >= 4}
+        long_topic = {t for t in active_topic if len(t) >= 4}
         existing_keys = {(row[3].get("subject_id"), row[3].get("status")) for row in seed_chosen}
         expanded = []
         for decision in all_decisions:
@@ -830,7 +1157,8 @@ def decision_paths(package, question, limit=12, *, include_change_paths=True):
     return [*paths, *targeted_paths(package, subjects, "change", 3, 50)]
 
 
-def decision_passages(package, question, paths):
+def decision_passages(package, question, paths, *, needs_release=False, needs_diff=False,
+                       extra_numbers=None, topic_terms=()):
     """Prioritize exact discussion and execution excerpts; status comes from the original text."""
     ordered_decisions = []
     seen_decisions = set()
@@ -879,11 +1207,26 @@ def decision_passages(package, question, paths):
     discussion.sort(
         key=lambda f: (sid_rank.get(f["source_id"], 999), f["time"] or "", f["url"], f["start"])
     )
-    execution = historical_passages(package, question, "decision", paths)
-    # Reserve space so official API/diff execution evidence is not crowded out past 12,000 chars.
+    want_release = bool(needs_release or _is_release_membership_question(question))
+    execution = historical_passages(
+        package,
+        question,
+        "membership" if want_release else "decision",
+        paths,
+        needs_diff=needs_diff,
+        extra_numbers=extra_numbers,
+        topic_terms=topic_terms,
+    )
+    leading = [item for item in execution if item.get("git_check_rank") == 0]
+    if leading:
+        others = [item for item in execution if item.get("git_check_rank") != 0]
+        # Keep the strongest PR receipt and its discussion rationale in the same window.
+        return [*leading, *discussion[:3], *others, *discussion[3:]]
+    # Reserve space so official API/diff/release proofs are not crowded out past 12,000 chars.
+    lead_budget = 5500 if want_release else 7500
     lead_discussion, tail_discussion, used = [], [], 0
     for frag in discussion:
-        if used + len(frag["quote"]) <= 7500:
+        if used + len(frag["quote"]) <= lead_budget:
             lead_discussion.append(frag)
             used += len(frag["quote"])
         else:

@@ -95,7 +95,10 @@ Follow these strict evidentiary rules:
 4. For maintenance decisions/rationales, distinguish maintainer-accepted/merged outcomes from
    rejected/kept or still-proposed ideas, and state causal reasons only when literally stated.
 5. For code-behavior questions, follow the exact frozen default-branch source and definitions.
-6. If required records are missing, outdated beyond the snapshot, or the question rests on a false
+6. Treat retrieved PRs and files as candidates. Only identify a PR/commit as the requested
+   event if a discussion, title, description, or exact patch connects it to the named change.
+   Do not substitute a dependency update for a different historical change.
+7. If required records are missing, outdated beyond the snapshot, or the question rests on a false
    premise (e.g., an event or external object not in the frozen repo), explain the exact gap
    instead of guessing."""
 )

@@ -88,7 +88,7 @@ def test_course_package_readme_uses_source_install_dir_and_report_is_clean():
     assert "$" not in report and "\\mathcal" not in report
     assert ".local/" not in report
     table_nums = re.findall(r"^\*\*表 (\d+)：", report, re.M)
-    assert table_nums == [str(i) for i in range(1, 10)]
+    assert table_nums == [str(i) for i in range(1, 13)]
 
     for rel in (
         "README.md",
@@ -97,4 +97,4 @@ def test_course_package_readme_uses_source_install_dir_and_report_is_clean():
         "demo/final/ItsDangerous-操作与讲稿.md",
     ):
         text = (root / rel).read_text(encoding="utf-8")
-        assert "v11" in text and "v10" not in text, f"Stale version reference in {rel}"
+        assert "v13" in text and "v10" not in text, f"Stale version reference in {rel}"

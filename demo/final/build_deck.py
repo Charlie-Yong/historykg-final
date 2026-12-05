@@ -1,6 +1,8 @@
-"""Build the 12-slide HistoryKG final defense deck and split high-legibility slide charts.
+"""Build the desensitized 12-slide HistoryKG v13 defense rehearsal deck.
 
-Supports desensitized public mode (default) and local-only real-name mode (`--realname --roster`).
+The v13 layout lives in ``deck_v13.py``.  The older helpers above are kept only
+so historical source references remain readable; the CLI below always builds
+the desensitized rehearsal deck.
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
+from deck_v13 import build_deck as build_v13_deck
+
 ROOT = Path(__file__).resolve().parents[2]
 V2_DIR = ROOT / "evaluation/itsdangerous-v2-20261126"
 REPORT_FIG_DIR = ROOT / "reports/figures"
@@ -39,7 +43,14 @@ def px(v: float):
 
 
 def pt_from_px(v: float):
-    return Pt(v * 0.75)
+    return Pt(round(v * 1.5) / 2)
+
+
+def set_deck_font(run):
+    run.font.name = DECK_FONT
+    east_asian_font = OxmlElement("a:ea")
+    east_asian_font.set("typeface", DECK_FONT)
+    run._r.get_or_add_rPr().append(east_asian_font)
 
 
 def rgb(hex_str: str) -> RGBColor:
@@ -105,6 +116,7 @@ def load_v2_data() -> dict:
         "pareto": "qa-pareto-summary.json",
         "unseen": "qa-unseen-summary.json",
         "blinker": "blinker-generalization.json",
+        "followup": "same-corpus-followup-20261204.json",
     }
     return {
         k: json.loads((V2_DIR / fname).read_text(encoding="utf-8")) for k, fname in names.items()
@@ -379,7 +391,7 @@ def add_box(
         p.line_spacing = line_spacing
         run = p.add_run()
         run.text = line
-        run.font.name = DECK_FONT
+        set_deck_font(run)
         run.font.size = pt_from_px(size_px)
         run.font.bold = bold
         run.font.color.rgb = rgb(color)
@@ -471,7 +483,7 @@ def add_table(
                 p.alignment = PP_ALIGN.LEFT if c_idx == 0 else PP_ALIGN.CENTER
             run = p.add_run()
             run.text = val
-            run.font.name = DECK_FONT
+            set_deck_font(run)
             run.font.size = pt_from_px(font_size_px)
             run.font.bold = r_idx == 0
             run.font.color.rgb = rgb(C["white"] if r_idx == 0 else C["ink"])
@@ -501,7 +513,7 @@ def add_page(prs: Presentation, tag: str, title: str | None, notes: str, *, dark
     set_slide_bg(slide, C["dark"] if dark else C["paper"])
     add_box(slide, tag, 64, 30, 960, 28, 17, bold=True, color=C["soft"] if dark else C["green"])
     if title:
-        add_box(
+        title_box = add_box(
             slide,
             title,
             64,
@@ -512,6 +524,7 @@ def add_page(prs: Presentation, tag: str, title: str | None, notes: str, *, dark
             bold=True,
             color=C["white"] if dark else C["ink"],
         )
+        title_box.name = "Title"
     add_box(
         slide,
         "HistoryKG v2  ·  复旦《知识图谱》2026秋 · 第九组（选题三）",
@@ -629,9 +642,7 @@ def build_deck(
         color=C["white"],
         line_spacing=1.35,
     )
-    p4_info = f"主讲人：{roster[3]['name']} · {roster[3]['student_id']}" if roster else (
-        "成员姓名学号详见第 11 页及课程实名提交版"
-    )
+    p4_info = f"主讲人：{roster[3]['name']} · {roster[3]['student_id']}" if roster else "P4 现场主讲"
     add_box(
         s1,
         f"汇报组别：第九组（{p4_info}）    2026 年 12 月",
@@ -643,55 +654,28 @@ def build_deck(
         color=C["soft"],
     )
 
-    # Slide 2: Motivation & Challenges
+    # Slide 2: Begin with the working prototype.
     s2 = add_page(
         prs,
-        "01  问题定义与研究动机",
-        "为什么纯大模型与分块 RAG 在“项目考古”上容易失真？",
-        "强调三种信息不对称：ClaimsToClose 不等于 Closes；merge_commit_sha 不等于真正合并；"
-        "分支 tag 不等于官方 Release。",
+        "01  实机演示",
+        "从一个新问题查到开放仓库的原始记录",
+        "封面后立即切到已启动的工作台。先邀请老师出题，等待时说明资料冻结范围。"
+        "若暂时没有提问，用页面上的临场备选问题。先读答案，再打开其中一条真正支持答案的原文。"
+        "模型通道不可用时切到只查证据，用本机记录继续回答老师的查证需求。"
+        "\n\nSources\nevaluation/itsdangerous-v2-20261126/same-corpus-followup-20261204.json",
     )
-    col_w = 364
-    cols = [
-        (
-            "1. 纯文本 RAG 缺多跳关系链",
-            "Issue 讨论、PR 正文、Git 提交与正式版清单分散在不同源头。\n\n"
-            "纯向量/BM25 检不到关联文件的完整 Diff，在未见题 U2 与 Blinker BL2 上直接得 0 分。",
-            "→ 需显式 Issue–PR–Commit–File 图谱",
-            C["blue"],
-        ),
-        (
-            "2. 通用编码 Agent 太慢太贵",
-            "直接让 Codex CLI 等 Agent 现场遍历源码与网页虽可读出事实，但每题耗时 202s–369s、"
-            "吞吐 150 万–443 万 Tokens。\n\n无法支撑课堂现场秒级自由追问。",
-            "→ 需预构建冻结图谱 + 按需子图",
-            C["red"],
-        ),
-        (
-            "3. 工程证据存在强弱陷阱",
-            "文本写 Closes #146 仅是声称（ClaimsToClose），未必真关闭；未合并 PR 也有 "
-            "merge_commit_sha；Bot 升级常被误当架构决策。\n\n"
-            "必须显式区分五级可信度并用 PROMPT_V2 过滤自动化噪声。",
-            "→ 逐字偏移锚定，拒绝零依据编造",
-            C["green"],
-        ),
-    ]
-    for idx, (ctitle, cbody, cfoot, ccol) in enumerate(cols):
-        x = 64 + idx * (col_w + 30)
-        add_card(s2, x, 146, col_w, 434, C["white"], C["border"])
-        add_box(s2, ctitle, x + 22, 168, col_w - 44, 52, 21, bold=True, color=ccol)
-        add_box(s2, cbody, x + 22, 236, col_w - 44, 254, 16.5, color=C["ink"], line_spacing=1.32)
-        add_box(s2, cfoot, x + 22, 518, col_w - 44, 44, 15.5, bold=True, color=ccol)
+    add_card(s2, 64, 146, 1152, 204, C["pale"], C["border"])
+    add_box(s2, "例如，为什么弃用 __version__？后来由哪个 PR 实施？",
+            92, 190, 1088, 60, 30, bold=True, color=C["dark"])
+    add_box(s2, "欢迎从 ItsDangerous 的冻结历史另出一道题",
+            92, 274, 1088, 42, 23, color=C["green"])
+    add_box(s2, "先看回答，再打开一条支持结论的原文",
+            68, 407, 1120, 54, 27, bold=True, color=C["ink"])
     add_box(
         s2,
-        "核心目标：在完全离线冻结、零目标仓代码执行前提下，实现“可解释、能抗追问、秒级响应、跨仓复用”的软件历史知识图谱。",
-        64,
-        604,
-        1152,
-        48,
-        18.5,
-        bold=True,
-        color=C["dark"],
+        "例如打开维护者的讨论，顺着关联找到真实合并提交。\n"
+        "资料范围截至 2026 年 11 月 16 日。模型通道不可用时，仍可现场查询本机路径与原文。",
+        68, 492, 1134, 112, 21, color=C["muted"], line_spacing=1.42,
     )
 
     # Slide 3: Architecture
@@ -746,31 +730,27 @@ def build_deck(
     )
     add_figure_fit(s5, REPORT_FIG_DIR / "fig3_extraction_v2.png", 64, 134, 758, 424)
     add_card(s5, 840, 134, 376, 424, C["white"], C["border"])
-    add_box(s5, "运行覆盖与共同成功条件", 862, 152, 332, 34, 20, bold=True, color=C["green"])
+    add_box(s5, "错误少在哪儿", 862, 152, 332, 34, 23, bold=True, color=C["green"])
     add_box(
         s5,
-        "orig30 覆盖 28/30 → 27/30\n"
-        "失败块 1 → 2，同一空单元无模型块\n"
-        "heldout20 覆盖 18/20 → 20/20\n"
-        "失败块 2 → 0\n\n"
-        "两版都成功的 orig30（26 个）\n"
-        "精确率 28.6% → 66.7%\n"
-        "召回 54.5% → 90.9%\n\n"
-        "两版都成功的 heldout20（18 个）\n"
-        "精确率 52.9% → 72.7%\n"
-        "召回 81.8% → 72.7%",
+        "orig30 两版各抽对 10 条\n"
+        "误报从 15 条降到 5 条\n"
+        "召回率均为 55.6%\n\n"
+        "例行机器人升版从候选决定中滤掉。\n"
+        "Issue #83 的实现承诺被标成了提议，\n"
+        "这个状态错误仍要算漏抽。",
         862,
         198,
         334,
         344,
-        16.5,
+        19,
         color=C["ink"],
         line_spacing=1.24,
     )
     add_box(
         s5,
-        "左图计入运行失败。heldout20 有 1 条未决参考，两套计分均只展示基于已解析参考的条件比率。\n"
-        "精确率区间仍有重叠。端到端命中数相同，但两版命中的具体决定不同。",
+        "端到端成绩计入运行失败。heldout20 有 1 条未决参考，图中比例按已解析参考计算。\n"
+        "在 heldout20 两版都覆盖的 18 个讨论中，召回由 81.8% 降到 72.7%。",
         64,
         578,
         1152,
@@ -780,43 +760,39 @@ def build_deck(
         line_spacing=1.28,
     )
 
-    # Slide 6: Pareto & Codex E (DEDICATED SPLIT SINGLE-PANEL CHART!)
+    # Slide 6: Matched-corpus follow-up.
+    followup = data["followup"]
     s6 = add_page(
         prs,
-        "05  问答对比与 Codex E 双口径审计",
-        "图谱快问在公共 6 题得 17/17，中位 3.40 秒",
-        "比较 Codex 全部 6 题与有效正文的 4 题。相同 4 题上图谱快问得 11/11，中位 3.40 秒。"
-        "271 条为图路径挂载证据与回答引文合集（含 22 条独立论断引文），均逐字匹配原文。",
+        "05  同资料的通用 Agent 对照",
+        "通用 Agent 查得更细，预建图谱更快交付证据",
+        "两边读取同一份冻结记录。Codex 还能用 Git 查看文本补丁，图谱使用已经采集的关系与原文。"
+        "只有五道题，两个系统使用不同模型，单题等待时间没有计入采集和建图。"
+        "\n\nSources\nevaluation/itsdangerous-v2-20261126/same-corpus-followup-20261204.json",
     )
-    add_figure_fit(s6, SLIDE_FIG_DIR / "slide6_pareto.png", 64, 122, 1152, 376)
+    add_box(s6, "5 道新题，逐项核对答案与出处。计时从提交问题到收到答复",
+            66, 130, 1138, 50, 21, color=C["muted"])
+    methods = {
+        "A": ("纯文本检索", "同图谱组模型，检索冻结原文"),
+        "B": ("HistoryKG 图谱", "预建关系，定向获取原文"),
+        "Codex": ("Codex CLI", "直接读冻结原文及本地 Git 历史"),
+    }
+    rows = [["方法", "事实与出处", "中位耗时", "问答时如何找资料"]]
+    for key, (name, inputs) in methods.items():
+        summary = followup["arms"][key]
+        rows.append([
+            name, f"{summary['points']} / {followup['max_points']}",
+            f"{summary['median_seconds']:.2f} 秒", inputs,
+        ])
     add_table(
         s6,
-        [
-            ["方法组", "全部6题(17分)", "有效4题(11分)", "中位延迟", "资源与回执证据特点"],
-            ["A_v1 纯文本 RAG", "9.5 (55.9%)", "6.5 (59.1%)", "25.2s", "缺多跳链与 Diff 来源"],
-            ["D 双证据极重推理", "17.0 (100%)", "11.0 (100%)", "154.6s", "准确率天花板但耗时过长"],
-            [
-                "Codex E 通用 Agent",
-                "10.5 (61.8%)",
-                "10.5 (95.5%)",
-                "230s / 263s",
-                "Q1/Q5封装报错；耗150万–443万Tok",
-            ],
-            [
-                "B_v2_fast_nothink",
-                "17.0 (100%)",
-                "11.0 (100%)",
-                "3.40s",
-                "271条证据100%匹配（含22条论断引文）",
-            ],
-        ],
-        [238, 162, 162, 168, 422],
-        64,
-        506,
-        152,
-        13.5,
-        left_align_cols={0, 4},
+        rows, [274, 208, 214, 456], 64, 202, 220, 21,
+        left_align_cols={0, 3},
     )
+    add_box(s6, followup["slide_takeaway"], 68, 462, 1144, 101, 21,
+            bold=True, color=C["green"], line_spacing=1.25)
+    add_box(s6, "单题耗时以本次小样本为限。采集、抽取和建图属于一次性准备成本。",
+            68, 596, 1144, 43, 18, color=C["muted"])
 
     # Slide 7: Sealed Unseen 8Q
     s7 = add_page(
@@ -845,7 +821,7 @@ def build_deck(
                 "0.0",
                 "3.0",
                 "3.0",
-                "Decision+ABOUT 边避免漏掉核心结论",
+                "沿决定关联找到维护者的驳回理由与替代方案",
             ],
             [
                 "U3 PR #377 SHA 与修改文件",
@@ -890,8 +866,8 @@ def build_deck(
     )
     add_box(
         s7,
-        "快问含缓存 8 题中位 2.98 秒，排除 U5、U8 后为 3.26 秒；"
-        "回执证据合集 370 条（含图路径挂载证据与 20 条独立论断引文）。",
+        "在相同六道未用答案缓存的题上，图谱 16/18 分，中位 3.26 秒。"
+        "纯文本 10/18 分，中位 2.85 秒。",
         64,
         566,
         1152,
@@ -1023,57 +999,41 @@ def build_deck(
         color=C["muted"],
     )
 
-    # Slide 10: Live Workbench UI & Dual Fallback
+    # Slide 10: Preserve the historical public set as supporting evidence.
     s10 = add_page(
         prs,
-        "09  课堂演示",
-        "实时工作台与六题录制回放",
-        "实时新提问依赖 Neo4j 和模型通道。回放页面展示已录制的六题，"
-        "现场演示主走实时工作台，断网时切离线回放。",
+        "09  历史公共题结果",
+        "早期对照先测公开题，后来再统一资料条件",
+        "早期 Codex 现查 GitHub，图谱预先构建。两道 Codex 题有空正文，全部题与有效题分别汇报。"
+        "\n\nSources\nevaluation/itsdangerous-v2-20261126/qa-pareto-summary.json",
     )
-    add_figure_fit(s10, REPORT_FIG_DIR / "fig6_workbench_demo.png", 64, 132, 766, 518)
-    add_card(s10, 850, 132, 366, 518, C["white"], C["border"])
-    add_box(s10, "演示操作要点", 872, 152, 322, 32, 21, bold=True, color=C["green"])
-    add_box(
+    add_figure_fit(s10, SLIDE_FIG_DIR / "slide6_pareto.png", 64, 126, 1152, 390)
+    add_table(
         s10,
-        "1. 极简无干扰界面\n"
-        "已隐藏默认 Deploy 按钮，提供快速实证（推荐）/深度思考开关与 4 枚一键场景按钮。\n\n"
-        "2. 四项毫秒级透明遥测\n"
-        "如左图实测：图谱检索 867ms、生成 3754ms、50 条路径、47 条原文。\n\n"
-        "3. 五级强度徽章直连原文\n"
-        "MergedAs [官方API] 与 Touches [Git实证] 直接下挂可展开 diff 原文。\n\n"
-        "4. 双轨防翻车兜底\n"
-        "实时工作台支持老师随机出新题；断网时一键切换 6 题录制回放展示证据链。",
-        872,
-        196,
-        322,
-        438,
-        15.2,
-        color=C["ink"],
-        line_spacing=1.26,
+        [
+            ["方法", "公共 6 题", "相同有效 4 题", "有效 4 题中位耗时"],
+            ["图谱快问", "17/17", "11/11", "3.40 秒"],
+            ["Codex 联网版", "10.5/17", "10.5/11", "262.6 秒"],
+        ],
+        [367, 235, 255, 295], 64, 526, 119, 17.5, left_align_cols={0},
     )
 
     # Slide 11: Honest Limitations & Team Division
     s11 = add_page(
         prs,
         "10  诚实局限、适用边界与团队分工",
-        (
-            "不夸大指标边界，六位成员实名分工与全员 100 分互评已确认"
-            if realname
-            else "不夸大指标边界，实名成员信息与互评留空待课程版填报"
-        ),
-        "提醒答辩时不回避 U6/BL3 路由正则短板（已修复并离线验证，保留历史分数）与 FN 召回上限；"
-        "公开版保持匿名，课程实名提交版填报六位成员确认信息。",
+        "适用范围、证据缺口与团队分工",
+        "问到短板时举两个例子。主仓图没有官方关闭边，Blinker 上验证了这条边。"
+        "决定抽取有遗漏，正式版归属要结合官方发布列表和 Git 祖先关系。"
+        "P4 主讲并说明自己负责的调研、采集与抽取。",
     )
     add_card(s11, 64, 128, 552, 188, C["white"], C["border"])
-    add_box(s11, "客观局限与已落实改进", 82, 140, 516, 26, 17, bold=True, color=C["red"])
+    add_box(s11, "系统边界", 82, 140, 516, 26, 17, bold=True, color=C["red"])
     add_box(
         s11,
         "• 抽取覆盖与召回：共同成功的未见集里，v2 精确率提高但召回小幅回落。\n"
-        "• 路由正则边界（U6 / BL3 真实根因）：评测期 RELEASE_MEMBERSHIP 未匹配“正式 GitHub Release”"
-        "与“包含在”，误分至 change 分别失 2 分与 1 分；现已修复并补全双意图 diff 检索，"
-        "经双仓冻结集离线回归验证（历史冻结分不变）。\n"
-        "• 适用边界：专为含演化链与决策争议仓设计，纯静态百科场景收益较低。",
+        "• U6 与 BL3 曾因自然问法被误分到改动查询。修复后在两个冻结仓库通过检索回归。\n"
+        "• 实证范围是两个 Python 仓库，主仓的官方关闭关系在冻结时尚未采集。",
         82,
         170,
         516,
@@ -1082,19 +1042,17 @@ def build_deck(
         line_spacing=1.22,
     )
     add_card(s11, 636, 128, 580, 188, C["white"], C["border"])
-    add_box(s11, "统计与隐私诚信承诺", 654, 140, 544, 26, 17, bold=True, color=C["green"])
+    add_box(s11, "怎样读实验结果", 654, 140, 544, 26, 17, bold=True, color=C["green"])
     privacy_line = (
         "• 本版本为课程实名提交版（六位成员姓名、学号与全员 100 分互评经团队 2026-12-04 确认），"
         "公开仓库保持脱敏占位。"
         if realname
-        else "• 公开版保留空白占位：成员姓名、学号与组内互评经团队确认后，"
-        "仅放入本地隔离的课程实名提交版。"
+        else "• 本彩排稿以 P1–P6 标注分工，成员信息见课程实名材料。"
     )
     add_box(
         s11,
-        "• heldout20 含 1 条未决参考，严格按 reference_complete=False 披露，绝不凑整。\n"
-        "• Codex E 兼报全部 6 题（61.8%）与有效 4 题（95.5%）；"
-        "证据数明确区分图路径挂载与论断引文。\n" + privacy_line,
+        "• heldout20 含 1 条未决参考，条件比率只采用已解析参考。\n"
+        "• 原文逐字相符时，仍需检查这一段能证明什么。\n" + privacy_line,
         654,
         170,
         544,
@@ -1124,74 +1082,25 @@ def build_deck(
         left_align_cols={0, 3},
     )
 
-    # Slide 12: Audience-Facing Closing & Live Demo Q&A Invitation
+    # Slide 12: Close with where each approach applies.
     s12 = add_page(
         prs,
-        "11  总结与现场演示",
-        "总结与现场演示邀请",
-        "收尾页：概括四项核心实测结果，随后切入实时 Streamlit 工作台演示"
-        "（先跑一道预设案例再邀老师随机出题；若现场断网则切 6 题离线回放）。",
+        "11  结论与追问",
+        "跨讨论、提交与发布的查证适合使用图谱",
+        "说完适用场景后留时间给老师。被问到项目价值时，说明预先连接并复用历史证据的作用。"
+        "被问到精细改动时，承认 Git 逐行差异能支持更深入的核对。",
         dark=True,
     )
-    final_metrics = [
-        ("100% / 3.40s", "公共 6 题 Pareto 最优\n（较原版快 12.3x）"),
-        ("+27.3pp", "8 道未见题盲测\n图谱相对纯文本增益"),
-        ("7.80x", "10x 克隆压测\n按需子图检索提速"),
-        ("12 / 13", "Blinker 零代码迁移\n6 道证据链验证题"),
-    ]
-    for idx, (num, desc) in enumerate(final_metrics):
-        x = 64 + idx * 294
-        add_card(s12, x, 168, 270, 224, C["card_dark"], C["card_dark_border"])
-        add_box(
-            s12,
-            num,
-            x + 14,
-            196,
-            242,
-            56,
-            30,
-            bold=True,
-            color=C["soft"],
-            align="center",
-        )
-        add_box(
-            s12,
-            desc,
-            x + 18,
-            274,
-            234,
-            96,
-            17,
-            color=C["white"],
-            align="center",
-            line_spacing=1.32,
-        )
-    add_card(s12, 64, 434, 1152, 164, C["card_dark"], C["card_dark_border"])
+    for y, heading, explanation in [
+        (167, "反复查证跨来源关系", "已建好的关系能帮助快速找到可核对的讨论与合并记录。"),
+        (297, "查日期或单份发布记录", "纯文本检索也能直接拿到官方记录。"),
+        (427, "查某一行实际改了什么", "需要精细补丁时，可以用 Git 继续核对。"),
+    ]:
+        add_box(s12, heading, 68, y, 1120, 42, 27, bold=True, color=C["soft"])
+        add_box(s12, explanation, 68, y + 52, 1120, 44, 21, color=C["white"])
     add_box(
-        s12,
-        "接下来进入现场实机演示 · 欢迎老师围绕冻结仓库随机出题\n"
-        "每一条结论均可现场展开图谱路径与逐字原文出处核验",
-        88,
-        456,
-        1104,
-        82,
-        22,
-        bold=True,
-        color=C["white"],
-        align="center",
-        line_spacing=1.38,
-    )
-    add_box(
-        s12,
-        "感谢各位老师聆听，敬请批评指正！",
-        88,
-        548,
-        1104,
-        36,
-        18,
-        bold=True,
-        color=C["soft"],
-        align="center",
+        s12, "欢迎继续在工作台提问，并展开冻结原文核验。",
+        68, 582, 1124, 54, 23, bold=True, color=C["soft"],
     )
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1206,10 +1115,13 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parent / "ItsDangerous-期末汇报.pptx",
     )
-    parser.add_argument("--realname", action="store_true")
-    parser.add_argument("--roster", type=Path)
+    parser.add_argument(
+        "--no-previews",
+        action="store_true",
+        help="只生成 PPTX，不重渲染 1280×720 逐页预览",
+    )
     args = parser.parse_args()
-    build_deck(args.output, realname=args.realname, roster_path=args.roster)
+    build_v13_deck(args.output, render_previews=not args.no_previews)
 
 
 if __name__ == "__main__":

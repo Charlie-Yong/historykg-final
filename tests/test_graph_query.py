@@ -967,7 +967,8 @@ def test_real_answerer_default_root_and_final_context_budget(sample, graph_confi
                 "usage": {"actual_requests": 0}, "cache_hit": False, "new_requests": 0}
 
     monkeypatch.setattr("historykg.llm.answer.run_request", no_paid_call)
-    result = query({"dataset_id": dataset, "question": "Oversized special cache feature"},
+    result = query({"dataset_id": dataset, "question": "Oversized special cache feature",
+                    "filters": {"answer_mode": "deep"}},
                    config=graph_config)
     assert result.status == "ok", result
     assert Path(seen["output_directory"]).is_relative_to(root / "llm")

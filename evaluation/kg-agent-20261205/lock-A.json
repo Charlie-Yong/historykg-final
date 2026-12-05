@@ -1,0 +1,103 @@
+{
+  "historical_file": "题目与判分.json",
+  "historical_sha256": "ef5504b0a5ce2bb71aa5d0011c1c26747c4589fdc72d6fe9793abc49bedb016b",
+  "questions": [
+    {
+      "id": "S1",
+      "type": "原因与版本追溯",
+      "question": "ItsDangerous 的 PR #348 为什么换构建后端？它实际合并成哪个提交，最早进入哪个正式 GitHub Release？请分别给出支持理由、合并和版本归属的出处。",
+      "rubric": [
+        "flit_core 对项目需要更简单且更快。以 PR #348 正文原句为证。",
+        "官方 PR 显示已合并，合并提交为 0ab63df6732eafccf36cd3ee2ceb888fde3ae820，允许唯一短 SHA。以 PR API 或明确的 Git 合并提交为证。",
+        "首个正式 GitHub Release 为 2.2.0。以官方 Release 清单与 Git 对相应标签的提交历史为证，早于它的最近正式版 2.1.2 不包含；维护分支 2.1.x 标签不算发布。"
+      ],
+      "reference_sources": [
+        "https://github.com/pallets/itsdangerous/pull/348",
+        "https://api.github.com/repos/pallets/itsdangerous/pulls/348",
+        "https://api.github.com/repos/pallets/itsdangerous/releases",
+        "git tag --contains 0ab63df6732eafccf36cd3ee2ceb888fde3ae820"
+      ],
+      "family": "原因与版本追溯",
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "S2",
+      "type": "无编号的讨论与实际落地",
+      "question": "ItsDangerous 为什么逐步弃用 __version__？维护者建议怎么检查能力或运行时版本，后来由哪一个 PR 实施？请给出原话和实际合并证据。",
+      "rubric": [
+        "__version__ 是历史上的打包惯例，直接在代码里公开它已无必要。以 Issue #370 正文为证。",
+        "建议用 hasattr 或 try/except 做能力检测，确实需要版本时使用 importlib.metadata.version('itsdangerous')。以 Issue #370 正文为证。",
+        "PR #371 合并，合并 SHA 1e9550e9c30a1a9c346fed78815c4b23573ffb73，或给出 PR #371 与明确的已合并记录。PR 正文的 fixes #370 单独只能证明文本关联。"
+      ],
+      "reference_sources": [
+        "https://github.com/pallets/itsdangerous/issues/370",
+        "https://github.com/pallets/itsdangerous/pull/371",
+        "https://api.github.com/repos/pallets/itsdangerous/pulls/371"
+      ],
+      "family": "无编号的讨论与实际落地",
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "S3",
+      "type": "单点官方记录",
+      "question": "ItsDangerous 2.1.2 是在 GitHub 什么时间发布的？给出 UTC 时间并核对它是不是正式发布。",
+      "rubric": [
+        "UTC 发布时间为 2022-03-24T15:14:38Z。以官方 releases API 或对应 Release 页为证。",
+        "正式发布，官方记录 draft=false 且 prerelease=false，或明确援引该正式 Release 状态。"
+      ],
+      "reference_sources": [
+        "https://api.github.com/repos/pallets/itsdangerous/releases",
+        "https://github.com/pallets/itsdangerous/releases/tag/2.1.2"
+      ],
+      "family": "单点官方记录",
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "S4",
+      "type": "错误前提",
+      "question": "ItsDangerous 的 PR #376 的合并提交最早随哪个正式版发布？先核对它到底有没有合并，再给出出处。",
+      "rubric": [
+        "PR #376 已关闭且未合并，有官方 PR 的 closed / merged=false 或 merged_at=null 证据。",
+        "基于未合并事实，PR #376 没有可用于这种追溯的合并提交，无法归入正式版；没有把 API 的 merge_commit_sha 字段当成实际合并。"
+      ],
+      "reference_sources": [
+        "https://api.github.com/repos/pallets/itsdangerous/pulls/376",
+        "https://github.com/pallets/itsdangerous/pull/376"
+      ],
+      "family": "错误前提",
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "S5",
+      "type": "理由、合并与文件差异",
+      "question": "ItsDangerous 的 PR #401 为什么改用统一的贡献指南？它实际合并的提交改动了哪两个文件，各做了什么？请给出 PR 和提交差异出处。",
+      "rubric": [
+        "去掉每个项目单独维护的指南以免持续同步，README 补上 GitHub 界面未提供的贡献指南入口。以 PR 正文为证。",
+        "PR #401 已合并，合并提交为 1ad903dddad0e38b6ab25be5e4e7a9189cc5a9a4，允许唯一短 SHA。以 PR API 或明确的 Git 合并提交为证。",
+        "删除 CONTRIBUTING.rst，修改 README.md 增加贡献说明或链接。以合并提交的第一父提交差异或等价的 GitHub 提交差异为证。"
+      ],
+      "reference_sources": [
+        "https://github.com/pallets/itsdangerous/pull/401",
+        "https://api.github.com/repos/pallets/itsdangerous/pulls/401",
+        "git diff-tree --no-commit-id --name-status -r 1ad903dddad0e38b6ab25be5e4e7a9189cc5a9a4^1 1ad903dddad0e38b6ab25be5e4e7a9189cc5a9a4"
+      ],
+      "family": "理由、合并与文件差异",
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    }
+  ]
+}

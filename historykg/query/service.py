@@ -11,9 +11,10 @@ from pydantic import ValidationError
 
 from historykg.contracts import QueryRequest_v1, QueryResult_v1
 from historykg.graph.store import GraphStore, read_package, settings
-from historykg.ingest.github import FULL_HISTORY
-from historykg.io import write_json
+from historykg.ingest.github import FULL_HISTORY, discussion_mapping
+from historykg.io import read_json, write_json
 
+from .frozen_git import patches_by_thread
 from .frozen_index import (
     fetch_frozen_sources,
     fetch_git_diff_sources,
@@ -23,10 +24,13 @@ from .frozen_index import (
 )
 from .history_evidence import (
     CLOSURE,
+    LINE_DIFF,
     SNAPSHOT,
     decision_passages,
     decision_paths,
     historical_passages,
+    inferred_search_intent,
+    is_release_membership_question,
     official_closure_passages,
     search_intent,
     targeted_paths,
@@ -36,12 +40,15 @@ from .retrieval import (
     NUMBER_PATTERN,
     PATH_PATTERN,
     context_candidates,
+    context_evidence,
     enrich_evidence,
     external_github_references,
     focused_history_context,
     github_object_references,
     graph_sources,
     history_scope_seeds,
+    offline_aliases,
+    rank_history_threads,
     resolve_seeds,
     retrieve,
     seed_from_sources,
@@ -114,7 +121,7 @@ def _timeline_relations(package: dict, subject_ids: set[str], paths: list[dict],
 
 def _hydrate_cypher_package(store, dataset_id: str, meta: dict, scoped_url: str | None, *,
                             question: str, intent: str | None, scope_kind: str,
-                            req: QueryRequest_v1) -> dict:
+                            req: QueryRequest_v1, needs_release: bool = False) -> dict:
     """Build a minimal in-memory view using only indexed Neo4j/SQLite lookups
     (never full snapshot)."""
     repo = meta["manifest"]["repo"]
@@ -140,7 +147,7 @@ def _hydrate_cypher_package(store, dataset_id: str, meta: dict, scoped_url: str 
             dataset_id, types=["Issue", "PullRequest"], numbers=sorted(local_numbers)
         ):
             entity_map[ent["id"]] = ent
-    if scope_kind == "timeline" or intent in {"release", "membership"}:
+    if scope_kind == "timeline" or intent in {"release", "membership"} or needs_release:
         for ent in store.fetch_entities(dataset_id, types=["Release"]):
             entity_map[ent["id"]] = ent
         for ent in store.fetch_entities(dataset_id, types=["Project"]):
@@ -172,18 +179,18 @@ def _hydrate_cypher_package(store, dataset_id: str, meta: dict, scoped_url: str 
 
 def _sources_for_passages(scoped_url: str, repo: str, intent: str | None,
                           numbers: set[str], commit_shas: set[str],
-                          extra_ids: set[str]) -> list[dict]:
+                          extra_ids: set[str], *, needs_release: bool = False) -> list[dict]:
     collected = {}
     if extra_ids:
         for s in fetch_frozen_sources(scoped_url, ids=sorted(extra_ids)):
             collected[s["source_id"]] = s
-    if intent in {"release", "membership"}:
+    if intent in {"release", "membership"} or needs_release:
         for s in fetch_frozen_sources(
             scoped_url,
             url_prefixes=[f"https://api.github.com/repos/{repo}/releases"],
         ):
             collected[s["source_id"]] = s
-    if intent == "membership":
+    if intent == "membership" or needs_release:
         for s in fetch_frozen_sources(scoped_url, kinds=["git_output"]):
             collected[s["source_id"]] = s
     if intent == "code":
@@ -214,7 +221,111 @@ def _sources_for_passages(scoped_url: str, repo: str, intent: str | None,
     return list(collected.values())
 
 
-def prepare_query(request, *, config: dict | None = None) -> dict:
+def _inferred_thread_numbers(retrieved: dict, package: dict, *, limit: int) -> list[int]:
+    """Extract top unique Issue/PR thread numbers from ranked retrieval results."""
+    sources = dict(retrieved.get("matched_sources") or {})
+    if package.get("sources"):
+        for s in package["sources"]:
+            sources.setdefault(s["source_id"], s)
+    numbers: list[int] = []
+    seen: set[int] = set()
+    for sid in retrieved.get("source_ids", []):
+        source = sources.get(sid)
+        if not source:
+            continue
+        mapped = discussion_mapping(source)
+        if mapped and mapped.get("number") is not None:
+            num = int(mapped["number"])
+            if num not in seen:
+                seen.add(num)
+                numbers.append(num)
+                if len(numbers) >= limit:
+                    return numbers
+    for hit in retrieved.get("mapped_hits", []):
+        raw_num = (hit.get("hit") or {}).get("number")
+        if raw_num is not None:
+            num = int(raw_num)
+            if num not in seen:
+                seen.add(num)
+                numbers.append(num)
+                if len(numbers) >= limit:
+                    return numbers
+    return numbers
+
+
+def _resolve_intents(
+    question: str,
+    *,
+    full: bool,
+    kind: str,
+    query_hints: dict | None,
+) -> tuple[str | None, str | None, str | None, dict]:
+    """Combine deterministic regex routes with structured pre-retrieval LLM fallback hints."""
+    hints = query_hints if isinstance(query_hints, dict) else {}
+    hint_intent = hints.get("intent")
+    if hint_intent not in {"change", "membership", "decision", "release", "code"}:
+        hint_intent = None
+    code_symbols = [
+        str(s).strip()
+        for s in (hints.get("code_symbols") or ())
+        if isinstance(s, str) and str(s).strip()
+    ]
+    needs_diff = bool(hints.get("needs_diff"))
+    needs_release = bool(hints.get("needs_release"))
+    needs_official_status = bool(hints.get("needs_official_status"))
+
+    intent = search_intent(question) if full and kind == "search" else None
+    inferred_intent = (
+        inferred_search_intent(question)
+        if full and kind == "search" and intent is None
+        else None
+    )
+    if full and kind == "search" and intent is None:
+        if inferred_intent is None:
+            if hint_intent is not None:
+                inferred_intent = hint_intent
+            elif needs_release:
+                inferred_intent = "membership"
+            elif needs_official_status or needs_diff:
+                inferred_intent = "change"
+            elif code_symbols:
+                inferred_intent = "code"
+        elif inferred_intent == "change" and (hint_intent == "membership" or needs_release):
+            inferred_intent = "membership"
+        elif inferred_intent == "membership" and hint_intent == "release" and not (
+            NUMBER_PATTERN.search(question) or github_object_references(question)
+        ):
+            inferred_intent = "release"
+        elif inferred_intent == "change" and hint_intent == "decision" and not (
+            NUMBER_PATTERN.search(question) or github_object_references(question)
+        ):
+            inferred_intent = "decision"
+    effective_intent = intent or inferred_intent
+    parsed_hints = {
+        "intent": hint_intent,
+        "code_symbols": code_symbols,
+        "needs_diff": needs_diff,
+        "needs_release": needs_release,
+        "needs_official_status": needs_official_status,
+    }
+    return intent, inferred_intent, effective_intent, parsed_hints
+
+
+def _dedupe_paths(paths: list[dict]) -> list[dict]:
+    distinct = {}
+    for path in paths:
+        key = tuple(sorted(path["relation_ids"]))
+        distinct.setdefault(key, path)
+    return list(distinct.values())
+
+
+def prepare_query(
+    request,
+    *,
+    config: dict | None = None,
+    extra_terms: list[str] | tuple[str, ...] | None = None,
+    query_hints: dict | None = None,
+) -> dict:
     """Return exact candidates and paths via Cypher subgraph traversal (or snapshot fallback)."""
     started = time.perf_counter()
     req, cfg = _request(request), settings(config)
@@ -236,9 +347,15 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 current = read_package(cfg["dataset_dir"])
                 if current["fingerprint"] != package_meta["fingerprint"]:
                     raise ValueError("输入目录与已冻结图库版本不一致")
-            intent = search_intent(req.question) if full and req.kind == "search" else None
-            question = SNAPSHOT.sub("", req.question) if intent else req.question
-            scope_kind = "timeline" if intent == "release" else req.kind
+            intent, inferred_intent, effective_intent, parsed_hints = _resolve_intents(
+                req.question, full=full, kind=req.kind, query_hints=query_hints
+            )
+            decision_needs_release = bool(
+                effective_intent == "decision"
+                and (parsed_hints["needs_release"] or is_release_membership_question(req.question))
+            )
+            question = SNAPSHOT.sub("", req.question) if effective_intent else req.question
+            scope_kind = "timeline" if effective_intent == "release" else req.kind
             external_references = external_github_references(
                 req.question, package_meta["manifest"]["repo"]
             )
@@ -260,9 +377,15 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 current = read_package(cfg["dataset_dir"])
                 if current["fingerprint"] != package["fingerprint"]:
                     raise ValueError("输入目录与已冻结图库版本不一致")
-            intent = search_intent(req.question) if full and req.kind == "search" else None
-            question = SNAPSHOT.sub("", req.question) if intent else req.question
-            scope_kind = "timeline" if intent == "release" else req.kind
+            intent, inferred_intent, effective_intent, parsed_hints = _resolve_intents(
+                req.question, full=full, kind=req.kind, query_hints=query_hints
+            )
+            decision_needs_release = bool(
+                effective_intent == "decision"
+                and (parsed_hints["needs_release"] or is_release_membership_question(req.question))
+            )
+            question = SNAPSHOT.sub("", req.question) if effective_intent else req.question
+            scope_kind = "timeline" if effective_intent == "release" else req.kind
             external_references = external_github_references(
                 req.question, package["manifest"]["repo"]
             )
@@ -270,7 +393,8 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
         else:
             package = _hydrate_cypher_package(
                 store, req.dataset_id, package_meta, scoped_url,
-                question=question, intent=intent, scope_kind=scope_kind, req=req,
+                question=question, intent=effective_intent, scope_kind=scope_kind, req=req,
+                needs_release=decision_needs_release,
             )
 
         scope_seeds = history_scope_seeds(question, scope_kind, package) if (
@@ -280,6 +404,13 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
             (scope_seeds, []) if scope_seeds else resolve_seeds(question, package, req.seed_ids)
         )
         resolved_seeds = seeds[:]
+        has_explicit_target = bool(
+            req.seed_ids
+            or NUMBER_PATTERN.search(question)
+            or github_object_references(question)
+        )
+        inferred_numbers: list[int] = []
+        inferred_seeds: list[str] = []
         retrieval_notices = []
         timeline_scope = None
         timeline_subject_ids = []
@@ -308,9 +439,62 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
             retrieved = retrieve(
                 question, package, database_url=scoped_url,
                 scoped_url=scoped_url if use_cypher else None,
+                extra_terms=extra_terms,
+                **({"prioritize_titles": True} if req.filters.get("answer_mode") in
+                   {"evidence", "evidence_only"} else {}),
             )
             retrieved["backend"]["frozen_index"] = package["retrieval_index"]
-            if cfg.get("graph_expand_seeds", True) and intent not in {"release", "code"}:
+            compound_decision = effective_intent == "decision" and (
+                decision_needs_release
+                or parsed_hints["needs_diff"]
+                or LINE_DIFF.search(question)
+            )
+            infer_candidates = inferred_intent in {"change", "membership"} or compound_decision
+            if infer_candidates and not has_explicit_target:
+                inferred_limit = 4
+                title_sources = fetch_frozen_sources(scoped_url, kinds=["issue_body", "pr_body"])
+                raw_terms = (query_hints or {}).get("raw_keywords") or ()
+                patches = None
+                if parsed_hints["needs_diff"] or LINE_DIFF.search(question):
+                    patches = patches_by_thread(
+                        package["dataset_dir"], dataset_id=req.dataset_id,
+                        repo=package["manifest"]["repo"],
+                    )
+                title_rank = rank_history_threads(
+                    question, title_sources, extra_terms or (),
+                    [term for term in raw_terms if isinstance(term, str)], patches=patches,
+                )
+                text_rank = _inferred_thread_numbers(retrieved, package, limit=inferred_limit)
+                ranked_numbers = dict.fromkeys([*title_rank[:3], *text_rank])
+                inferred_numbers = list(ranked_numbers)[:inferred_limit]
+                if inferred_numbers:
+                    if use_cypher:
+                        cand_ents = store.fetch_entities(
+                            req.dataset_id,
+                            types=["Issue", "PullRequest"],
+                            numbers=inferred_numbers,
+                        )
+                    else:
+                        wanted_nums = set(inferred_numbers)
+                        cand_ents = [
+                            e for e in package["entities"]
+                            if e["type"] in {"Issue", "PullRequest"}
+                            and int(e["properties"].get("number", e["key"])) in wanted_nums
+                        ]
+                    num_rank = {n: i for i, n in enumerate(inferred_numbers)}
+                    cand_ents.sort(
+                        key=lambda e: (
+                            num_rank.get(int(e["properties"].get("number", e["key"])), 999),
+                            0 if e["type"] == "PullRequest" else 1,
+                            e["id"],
+                        )
+                    )
+                    inferred_seeds = [e["id"] for e in cand_ents]
+                    if use_cypher and cand_ents:
+                        package["entities"] = list(
+                            {e["id"]: e for e in [*package["entities"], *cand_ents]}.values()
+                        )
+            if cfg.get("graph_expand_seeds", True) and effective_intent not in {"release", "code"}:
                 if use_cypher and hasattr(store, "seed_entities_by_sources"):
                     source_seeds = store.seed_entities_by_sources(
                         req.dataset_id, retrieved["source_ids"]
@@ -321,7 +505,7 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                     source_seeds = seed_from_sources(package, retrieved["source_ids"])
             else:
                 source_seeds = []
-            seeds = list(dict.fromkeys(seeds + source_seeds))[:8]
+            seeds = list(dict.fromkeys(inferred_seeds + seeds + source_seeds))[:8]
             timeline_subject_ids = (
                 resolved_seeds if req.kind == "timeline" and resolved_seeds else seeds
             )
@@ -372,7 +556,7 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                         distinct.setdefault(key, path)
                     paths = list(distinct.values())[:path_limit]
             targeted = []
-            if intent == "decision" and system == "B":
+            if effective_intent == "decision" and system == "B":
                 if use_cypher:
                     decs = store.fetch_entities(req.dataset_id, types=["Decision"])
                     subj_ids = sorted({
@@ -401,6 +585,7 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                     })
                     dec_ev = store.fetch_evidence(req.dataset_id, ev_ids)
                     dec_pkg = {
+                        "manifest": package["manifest"],
                         "entities": [*decs, *subjs],
                         "relations": list(
                             {r["id"]: r for r in [*light_rels, *about_rels]}.values()
@@ -411,7 +596,9 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                             ids=sorted({e["source_id"] for e in dec_ev}),
                         ),
                     }
-                    targeted = decision_paths(dec_pkg, question, include_change_paths=False)
+                    targeted = decision_paths(
+                        dec_pkg, question, include_change_paths=False, extra_terms=extra_terms
+                    )
                     chosen_subjs = sorted({
                         edge["to_id"]
                         for edge in about_rels
@@ -419,14 +606,35 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                         and edge["from_id"] in {p["entity_ids"][0] for p in targeted}
                     })
                     if chosen_subjs:
-                        targeted = [
-                            *targeted,
-                            *store.targeted_cypher_paths(
-                                req.dataset_id, chosen_subjs, "change", 3, 50
-                            ),
-                        ]
+                        extra_paths = store.targeted_cypher_paths(
+                            req.dataset_id, chosen_subjs, "change", 3, 50
+                        )
+                        if decision_needs_release:
+                            extra_paths = [
+                                *extra_paths,
+                                *store.targeted_cypher_paths(
+                                    req.dataset_id, chosen_subjs, "membership", 3, 50
+                                ),
+                            ]
+                        targeted = _dedupe_paths([*targeted, *extra_paths])
                 else:
-                    targeted = decision_paths(package, question)
+                    targeted = decision_paths(package, question, extra_terms=extra_terms)
+                    if decision_needs_release and targeted:
+                        dec_ids_hit = {
+                            p["entity_ids"][0]
+                            for p in targeted
+                            if p["entity_ids"][0].startswith("Decision:")
+                        }
+                        chosen_subjs = sorted({
+                            r["to_id"]
+                            for r in package["relations"]
+                            if r["type"] == "ABOUT" and r["from_id"] in dec_ids_hit
+                        })
+                        if chosen_subjs:
+                            targeted = _dedupe_paths([
+                                *targeted,
+                                *targeted_paths(package, chosen_subjs, "membership", 3, 50),
+                            ])
                 paths = [p for p in paths if not any(
                     n.startswith("Decision:") for n in p["entity_ids"]
                 )]
@@ -438,20 +646,42 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                     retrieval_notices.append(notice)
                     gaps.append(notice)
                 paths = [*targeted, *paths][:path_limit]
-            if intent in {"release", "membership", "change"} and system == "B":
+            if effective_intent in {"release", "membership", "change"} and system == "B":
+                if effective_intent == "release":
+                    release_seeds = [s for s in resolved_seeds if s.startswith("Release:")]
+                    if not release_seeds:
+                        release_seeds = [
+                            e["id"]
+                            for e in package["entities"]
+                            if e["type"] == "Release" and e["properties"].get("origin") == "release"
+                        ] or [
+                            e["id"]
+                            for e in package["entities"]
+                            if e["type"] == "Release"
+                        ]
+                    target_seeds = release_seeds
+                else:
+                    target_seeds = (
+                        resolved_seeds if (intent or has_explicit_target) else inferred_seeds
+                    )
                 if use_cypher:
                     targeted = store.targeted_cypher_paths(
-                        req.dataset_id, resolved_seeds, intent, graph_depth, path_limit
+                        req.dataset_id, target_seeds, effective_intent, graph_depth, path_limit
                     )
                 else:
                     targeted = targeted_paths(
-                        package, resolved_seeds, intent, graph_depth, path_limit
+                        package, target_seeds, effective_intent, graph_depth, path_limit
                     )
-                combined = {}
-                for path in [*targeted, *paths]:
-                    key = tuple(sorted(path["relation_ids"]))
-                    combined.setdefault(key, path)
-                paths = list(combined.values())[:path_limit]
+                direct_inferred = []
+                if not intent and not has_explicit_target and inferred_seeds:
+                    direct_inferred = store.paths(
+                        req.dataset_id,
+                        inferred_seeds[:2],
+                        depth=1,
+                        limit=min(12, path_limit),
+                        kinds=kinds,
+                    )
+                paths = _dedupe_paths([*targeted, *direct_inferred, *paths])[:path_limit]
 
             if use_cypher:
                 # Hydrate ONLY the entities, relations, evidence and sources touched by
@@ -526,7 +756,11 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 tl_eids = sorted({r[k] for r in timeline for k in ("from_id", "to_id")})
                 all_rids = sorted(set(path_rids) | {r["id"] for r in timeline})
                 all_ent_ids = sorted(
-                    set(path_eids) | set(tl_eids) | set(resolved_seeds) | set(seeds)
+                    set(path_eids)
+                    | set(tl_eids)
+                    | set(resolved_seeds)
+                    | set(inferred_seeds)
+                    | set(seeds)
                 )
                 rel_rows = store.fetch_relations(req.dataset_id, ids=all_rids)
                 ent_rows = store.fetch_entities(req.dataset_id, ids=all_ent_ids)
@@ -558,10 +792,12 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 pr_numbers = {
                     str(e["properties"].get("number", e["key"]))
                     for e in ent_rows
-                    if e["id"] in nums or e["id"] in set(resolved_seeds)
+                    if e["id"] in nums or e["id"] in set(resolved_seeds) | set(inferred_seeds)
                 }
                 for a, b in NUMBER_PATTERN.findall(question):
                     pr_numbers.add(a or b)
+                for n in inferred_numbers:
+                    pr_numbers.add(str(n))
                 commit_shas = {
                     e["properties"].get("sha", e["key"])
                     for e in ent_rows
@@ -570,10 +806,11 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 passage_sources = _sources_for_passages(
                     scoped_url,
                     package["manifest"]["repo"],
-                    intent,
+                    effective_intent,
                     pr_numbers,
                     commit_shas,
                     needed_sids,
+                    needs_release=decision_needs_release,
                 )
                 merged_sources = {s["source_id"]: s for s in (package["sources"] or [])}
                 merged_sources.update(retrieved.get("matched_sources", {}))
@@ -590,23 +827,48 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
 
             expansion = graph_sources(package, paths)
             candidates = context_candidates(
-                package, retrieved, expansion, question=question
+                package, retrieved, expansion, question=question, extra_terms=extra_terms
             )
-            if intent == "decision":
-                focal = decision_passages(package, question, targeted) if targeted else []
-            else:
+            if effective_intent == "decision":
                 focal = (
-                    historical_passages(package, req.question, intent, targeted) if intent else []
+                    decision_passages(
+                        package,
+                        question,
+                        targeted,
+                        needs_release=decision_needs_release,
+                        needs_diff=parsed_hints["needs_diff"],
+                        extra_numbers=inferred_numbers,
+                        topic_terms=extra_terms or (),
+                    )
+                    if targeted or compound_decision
+                    else []
                 )
-            if not focal and full and system == "B" and intent != "decision":
+            elif effective_intent:
+                focal = historical_passages(
+                    package,
+                    req.question,
+                    effective_intent,
+                    targeted,
+                    extra_numbers=(
+                        None
+                        if (intent or has_explicit_target or not inferred_numbers)
+                        else [str(n) for n in inferred_numbers]
+                    ),
+                    needs_diff=parsed_hints["needs_diff"],
+                    symbol_hints=parsed_hints["code_symbols"],
+                    topic_terms=extra_terms or (),
+                )
+            else:
+                focal = []
+            if not focal and full and system == "B" and effective_intent != "decision":
                 focal = focused_history_context(
                     package, kind=req.kind, seeds=resolved_seeds, paths=paths, timeline=timeline,
                     question=req.question,
                 )
             if focal:
-                if intent == "release":
+                if effective_intent == "release":
                     candidates = focal
-                elif intent == "decision":
+                elif effective_intent == "decision":
                     precise = {(c["source_id"], c["start"], c["end"]) for c in focal}
                     candidates = [*focal, *(c for c in candidates
                                    if (c["source_id"], c["start"], c["end"]) not in precise)]
@@ -615,8 +877,9 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                     candidates = [
                         *focal, *(c for c in candidates if c["source_id"] not in prioritized)
                     ]
-            if paths and resolved_seeds and CLOSURE.search(question):
-                official = official_closure_passages(package, paths, resolved_seeds)
+            closure_seeds = resolved_seeds or inferred_seeds
+            if paths and closure_seeds and CLOSURE.search(question):
+                official = official_closure_passages(package, paths, closure_seeds)
                 if official:
                     prioritized = {c["source_id"] for c in official}
                     candidates = [
@@ -658,11 +921,18 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
         if identity in entity_by_id
     ]
     retrieved.pop("matched_sources", None)
-    method_version = METHOD_VERSION + "_full_focal_v3" if full else METHOD_VERSION
+    method_version = METHOD_VERSION + "_full_focal_v5" if full else METHOD_VERSION
+    focus_seed_ids = (
+        resolved_seeds if (intent or has_explicit_target) else inferred_seeds[:2]
+    )
     return dict(request=req.model_dump(), system=system, method_version=method_version,
                 query_mode="cypher_subgraph" if use_cypher else "snapshot",
                 repo=package["manifest"]["repo"],
-                search_intent=intent, retrieval_notices=retrieval_notices,
+                search_intent=intent, inferred_intent=inferred_intent,
+                effective_intent=effective_intent,
+                inferred_thread_numbers=inferred_numbers,
+                focus_seed_ids=focus_seed_ids,
+                retrieval_notices=retrieval_notices,
                 dataset_fingerprint=package["fingerprint"], seed_ids=seeds,
                 status="ok" if supported else "unsupported", candidates=candidates,
                 paths=paths, path_evidence=event_evidence, retrieval=retrieved,
@@ -673,8 +943,161 @@ def prepare_query(request, *, config: dict | None = None) -> dict:
                 timings_ms={"retrieve_graph": round((time.perf_counter() - started) * 1000, 3)})
 
 
+def _merge_usage(primary: dict | None, secondary: dict | None) -> dict:
+    first, second = dict(primary or {}), dict(secondary or {})
+    if not second:
+        return first
+    if not first:
+        return second
+    merged = {**first}
+    for key in ("prompt_tokens", "completion_tokens", "known_usage_attempts", "actual_requests"):
+        if key in first or key in second:
+            merged[key] = int(first.get(key, 0) or 0) + int(second.get(key, 0) or 0)
+    for key in ("charged_upper_cny", "new_charge_upper_cny"):
+        if key in first or key in second:
+            merged[key] = round(
+                float(first.get(key, 0) or 0.0) + float(second.get(key, 0) or 0.0), 6
+            )
+    return merged
+
+
+def _dataset_context_for_expansion(dataset_id: str, cfg: dict) -> tuple[str, str] | None:
+    if cfg.get("dataset_dir"):
+        manifest_path = Path(cfg["dataset_dir"]) / "manifest.json"
+        if manifest_path.is_file():
+            import json
+
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest.get("repo"):
+                return manifest["repo"], str(Path(cfg["dataset_dir"]).resolve())
+    try:
+        with GraphStore(cfg) as store:
+            if hasattr(store, "dataset_meta"):
+                meta = store.dataset_meta(dataset_id)
+                if meta and meta.get("manifest", {}).get("repo"):
+                    return meta["manifest"]["repo"], meta["dataset_dir"]
+            snap = store.snapshot(dataset_id)
+            if snap and snap.get("manifest", {}).get("repo"):
+                return snap["manifest"]["repo"], snap["dataset_dir"]
+    except Exception:
+        return None
+    return None
+
+
+def _maybe_expand_query(req: QueryRequest_v1, cfg: dict, answer_mode: str | None) -> dict:
+    if answer_mode == "evidence":
+        return {"status": "skipped", "reason": "evidence_mode", "terms": []}
+    if cfg.get("query_expansion") is False:
+        return {"status": "skipped", "reason": "disabled", "terms": []}
+    from historykg.llm.expand import (
+        expand_query_terms,
+        sanitize_code_symbols,
+        sanitize_expansion_keywords,
+        sanitize_intent,
+        should_expand_query,
+    )
+
+    eligible, reason = should_expand_query(
+        req.question, kind=req.kind, answer_mode=answer_mode
+    )
+    if not eligible:
+        return {"status": "skipped", "reason": reason, "terms": []}
+    custom_expander = cfg.get("query_expander")
+    if custom_expander is None:
+        if cfg.get("answerer") is not None and cfg.get("query_expansion") is not True:
+            return {"status": "skipped", "reason": "injected_answerer", "terms": []}
+        if not (cfg.get("budget") or {}).get("ledger_path"):
+            return {"status": "skipped", "reason": "missing_budget_ledger", "terms": []}
+    ctx = _dataset_context_for_expansion(req.dataset_id, cfg)
+    if ctx is None:
+        return {"status": "skipped", "reason": "dataset_unavailable", "terms": []}
+    repo, dataset_dir = ctx
+    if external_github_references(req.question, repo):
+        return {"status": "skipped", "reason": "external_project", "terms": []}
+    answer_cfg = dict(cfg.get("answer") or {})
+    output_root = (
+        cfg.get("answer_output_root")
+        or answer_cfg.get("output_root")
+        or Path(dataset_dir) / "llm"
+    )
+    try:
+        expander = custom_expander or expand_query_terms
+        raw = expander(
+            dataset_id=req.dataset_id,
+            repo=repo,
+            question=req.question,
+            config=answer_cfg,
+            budget=cfg.get("budget") or {},
+            output_root=output_root,
+        )
+        if not isinstance(raw, dict):
+            return {"status": "failed", "reason": "invalid_expander_result", "terms": []}
+        raw_terms = raw.get("terms") if "terms" in raw else raw.get("keywords") or []
+        terms = sanitize_expansion_keywords(raw_terms, repo=repo, question=req.question)
+        code_symbols = sanitize_code_symbols(raw.get("code_symbols") or [], repo=repo)
+        intent_hint = sanitize_intent(raw.get("intent"))
+        return {
+            **raw,
+            "terms": terms,
+            "intent": intent_hint,
+            "code_symbols": code_symbols,
+            "needs_diff": bool(raw.get("needs_diff")),
+            "needs_release": bool(raw.get("needs_release")),
+            "needs_official_status": bool(raw.get("needs_official_status")),
+        }
+    except Exception as exc:
+        return {"status": "failed", "error": type(exc).__name__, "terms": []}
+
+
+def _agent_query(req, cfg, base, mode):
+    from .agent import investigate
+    from .agent_tools import GraphToolbox
+
+    with GraphStore(cfg) as store:
+        graph = store
+        meta = store.dataset_meta(req.dataset_id) if hasattr(store, "dataset_meta") else None
+        if meta is None:
+            meta = graph = store.snapshot(req.dataset_id)
+        if meta is None:
+            raise ValueError("数据集尚未就绪或不存在")
+        manifest = meta["manifest"]
+        references = external_github_references(req.question, manifest["repo"])
+        if references:
+            base.update(status="unsupported", gaps=[{
+                "reason": "external_project", "message": "问题引用仓库外对象",
+                "references": [ref["url"] for ref in references],
+            }], investigation_trace=[])
+            return QueryResult_v1(**base)
+        dataset_dir = Path(cfg.get("dataset_dir") or meta["dataset_dir"])
+        if cfg.get("dataset_dir") and read_json(dataset_dir / "manifest.json") != manifest:
+            raise ValueError("输入目录与已冻结图库版本不一致")
+        if not meta.get("retrieval_index"):
+            raise ValueError("数据集缺少冻结讨论索引，请从冻结包重新导入（load）。")
+        scoped_url = verify_index(cfg.get("database_url"), meta["retrieval_index"], req.dataset_id)
+        if not has_frozen_sources(scoped_url):
+            raise ValueError("数据集缺少冻结原文索引，请从冻结包重新导入（load）。")
+        toolbox = GraphToolbox(graph, scoped_url, dataset_dir, manifest=manifest, ablation_mode=mode)
+        agent_cfg = cfg.get("agent") or {}
+        output_root = (cfg.get("answer_output_root") or agent_cfg.get("output_root")
+                       or (cfg.get("answer") or {}).get("output_root") or dataset_dir / "llm")
+        result = investigate(req, toolbox, config=cfg, output_root=output_root,
+                             max_steps=agent_cfg.get("max_steps", 6), runner=cfg.get("agent_runner"))
+    run_id = "query-" + uuid.uuid4().hex
+    output = Path(cfg.get("query_output_root") or dataset_dir / "exports" / "queries") / run_id
+    base.update(result, run_id=run_id, timeline=[], timeline_entities=[],
+                timeline_scope=None, timeline_subject_ids=[],
+                artifacts={"query_run": str(output)})
+    if dataset_gaps := manifest.get("gaps"):
+        base["gaps"].append({
+            "reason": "dataset_coverage", "count": len(dataset_gaps),
+            "message": "冻结采集和建图缺口详见该数据集 manifest.json",
+        })
+    write_json(output / "result.json", base)
+    return QueryResult_v1(**base)
+
+
 def query(request, *, config: dict | None = None) -> QueryResult_v1:
-    """Answer through P4 or return an explicit empty/unsupported/error result."""
+    """Return an evidenced answer, or original passages for local lookup."""
     started, cfg = time.perf_counter(), settings(config)
     original = request.model_dump() if hasattr(request, "model_dump") else request
     dataset = original.get("dataset_id", "") if isinstance(original, dict) else ""
@@ -686,10 +1109,53 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
         except (ValueError, ValidationError, TypeError) as exc:
             base.update(status="unsupported", gaps=[str(exc)])
             return QueryResult_v1(**base)
-        prepared = prepare_query(req, config=cfg)
+        answer_mode = req.filters.get("answer_mode") or cfg.get("answer_mode")
+        # Explicit legacy A/B runs and injected single-turn answerers keep their existing path.
+        if answer_mode is None and not any(key in cfg for key in ("system", "answerer", "query_expander")):
+            answer_mode = "kg_agent"
+        if answer_mode in {"kg_agent", "text_agent"}:
+            mode = ("text_agent" if answer_mode == "text_agent" else
+                    (cfg.get("agent") or {}).get("ablation_mode", answer_mode))
+            return _agent_query(req, cfg, base, mode)
+        evidence_only = answer_mode in {"evidence", "evidence_only"}
+        if evidence_only:
+            answer_mode = "evidence"
+        expansion = _maybe_expand_query(req, cfg, answer_mode)
+        expanded_terms = offline_aliases(req.question) if evidence_only else expansion.get("terms")
+        prepared = prepare_query(
+            req,
+            config=cfg,
+            extra_terms=expanded_terms or None,
+            query_hints=expansion if expansion.get("status") == "ok" else None,
+        )
+        timings = dict(prepared["timings_ms"])
+        if expansion.get("elapsed_ms") is not None:
+            timings["expand_ms"] = expansion["elapsed_ms"]
         base.update(paths=prepared["paths"], evidence=prepared["path_evidence"],
-                    gaps=prepared["gaps"], timings_ms=prepared["timings_ms"])
+                    gaps=prepared["gaps"], timings_ms=timings)
+        portable_evidence = {}
+        git_checks = []
+        for part in prepared["candidates"]:
+            check = part.get("portable_git_check")
+            if check is None or part.get("git_check_rank") != 0:
+                continue
+            source = prepared["source_by_id"][part["source_id"]]
+            item = context_evidence(part, req.dataset_id, source)
+            item.update(context_note=part["title"], detail_url=part["detail_url"])
+            portable_evidence[item["evidence_id"]] = item
+            lines = 2 if check == "release_membership" else 1
+            git_checks.append({
+                "evidence_id": item["evidence_id"],
+                "summary": "\n".join(part["quote"].splitlines()[:lines]),
+            })
+        if git_checks:
+            base["git_checks"] = git_checks
+            known = {item["evidence_id"] for item in base["evidence"]}
+            base["evidence"].extend(
+                item for eid, item in portable_evidence.items() if eid not in known
+            )
         audit = {k: v for k, v in prepared.items() if k not in {"source_by_id", "dataset_dir"}}
+        audit["query_expansion"] = expansion
         run_id = "query-" + uuid.uuid4().hex
         output = Path(cfg.get("query_output_root") or
                       Path(prepared["dataset_dir"]) / "exports" / "queries") / run_id
@@ -703,6 +1169,28 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
                     status="empty",
                     gaps=[*base["gaps"], "共同来源池中未找到可用证据"],
                 )
+        elif answer_mode == "evidence":
+            from historykg.llm.answer import render_context
+
+            fragments = render_context(prepared["candidates"])["fragments"][:8]
+            matching = {}
+            for fragment in fragments:
+                source = prepared["source_by_id"][fragment["source_id"]]
+                if source["text"][fragment["start"]:fragment["end"]] != fragment["quote"]:
+                    raise ValueError("原文检索片段与冻结来源不一致")
+                item = context_evidence(fragment, req.dataset_id, source)
+                item["context_note"] = fragment.get("title")
+                if fragment.get("detail_url"):
+                    item["detail_url"] = fragment["detail_url"]
+                matching[item["evidence_id"]] = item
+            combined = {**matching}
+            for item in base["evidence"]:
+                combined.setdefault(item["evidence_id"], item)
+            base.update(
+                status="ok" if combined or prepared["timeline"] else "empty",
+                evidence=list(combined.values()),
+                lookup_evidence_ids=list(matching),
+            )
         else:
             # Injected answerer is for deterministic tests; production always uses P4.
             answerer = cfg.get("answerer")
@@ -710,17 +1198,17 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
                 from historykg.llm import answer_question
                 answerer = answer_question
             answer_cfg = dict(cfg.get("answer") or {})
-            answer_mode = (req.filters or {}).get("answer_mode")
             if answer_mode == "fast":
                 answer_cfg["citation_style"] = "passage_numbers"
             elif answer_mode == "deep":
                 answer_cfg["thinking"] = "enabled"
                 answer_cfg.setdefault("reasoning_effort", "max")
-            if prepared.get("search_intent") in {"release", "membership", "code"}:
+            if prepared.get("effective_intent") in {"release", "membership", "code"}:
                 answer_cfg.setdefault("citation_style", "passage_numbers")
             answer_cfg["context_characters"] = 12000
             if prepared.get("retrieval_notices"):
                 answer_cfg["retrieval_notices"] = prepared["retrieval_notices"]
+            answer_started = time.perf_counter()
             answer = answerer(
                 dataset_id=req.dataset_id,
                 repo=prepared.get("repo") or next(iter(prepared["source_by_id"].values()))["repo"],
@@ -729,8 +1217,11 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
                 output_root=cfg.get("answer_output_root") or answer_cfg.get("output_root")
                 or Path(prepared["dataset_dir"]) / "llm",
             )
+            base["timings_ms"]["answer_ms"] = round(
+                (time.perf_counter() - answer_started) * 1000, 3
+            )
             audit["answer"] = answer
-            base["usage"] = answer.get("usage", {})
+            base["usage"] = _merge_usage(answer.get("usage"), expansion.get("usage"))
             base["model_run_id"] = answer.get("run_id")
             if answer["status"] not in {"ok", "empty"}:
                 reason = answer.get("error")
@@ -779,10 +1270,6 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
                 if not base["claims"] and not base["gaps"]:
                     base["gaps"] = ["现有证据不足以支持回答"]
         base["timings_ms"]["total"] = round((time.perf_counter() - started) * 1000, 3)
-        if "retrieve_graph" in base["timings_ms"]:
-            base["timings_ms"]["answer_ms"] = round(
-                max(0.0, base["timings_ms"]["total"] - base["timings_ms"]["retrieve_graph"]), 3
-            )
         base["query_mode"] = prepared.get("query_mode", "snapshot")
         base["run_id"] = run_id
         base["system"] = prepared["system"]
@@ -790,6 +1277,18 @@ def query(request, *, config: dict | None = None) -> QueryResult_v1:
         base["timeline_scope"] = prepared["timeline_scope"]
         base["timeline_subject_ids"] = prepared["timeline_subject_ids"]
         base["timeline_entities"] = prepared.get("timeline_entities", [])
+        if prepared.get("focus_seed_ids"):
+            base["focus_seed_ids"] = prepared["focus_seed_ids"]
+        expansion_fields = {
+            "status", "reason", "terms", "intent", "code_symbols",
+            "needs_diff", "needs_release", "needs_official_status",
+            "run_id", "elapsed_ms", "cache_hit", "error", "usage",
+        }
+        base["query_expansion"] = {
+            k: v for k, v in expansion.items() if k in expansion_fields
+        }
+        if "usage" not in base and expansion.get("usage"):
+            base["usage"] = dict(expansion["usage"])
         write_json(output / "retrieval.json", audit)
         write_json(output / "result.json", base)
         base["artifacts"] = {"query_run": str(output)}

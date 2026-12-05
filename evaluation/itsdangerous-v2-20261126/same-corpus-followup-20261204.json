@@ -1,0 +1,161 @@
+{
+  "snapshot": "pallets/itsdangerous@672971d66a2ef9f85151e53283113f33d642dabd",
+  "protocol_sha256": "ef5504b0a5ce2bb71aa5d0011c1c26747c4589fdc72d6fe9793abc49bedb016b",
+  "source_pool_sha256": "ba3a1c8d182efd75cd619fe8a8e2fb360b116dba32441d00d4a676a261755405",
+  "source_count": 7417,
+  "max_points": 13,
+  "question_count": 5,
+  "arms": {
+    "A": {
+      "points": 7,
+      "median_seconds": 7.333,
+      "seconds_per_question": [
+        14.457,
+        7.333,
+        1.844,
+        4.841,
+        9.487
+      ],
+      "validated_claim_citations": 21,
+      "bailian_booked_cny": 0.034686
+    },
+    "B": {
+      "points": 11,
+      "median_seconds": 7.905,
+      "seconds_per_question": [
+        12.69,
+        13.371,
+        2.191,
+        7.905,
+        6.18
+      ],
+      "validated_claim_citations": 29,
+      "bailian_booked_cny": 0.040189
+    },
+    "Codex": {
+      "points": 13,
+      "median_seconds": 61.803,
+      "seconds_per_question": [
+        44.714,
+        70.97,
+        31.097,
+        63.728,
+        61.803
+      ],
+      "cli_received_final_answer": 5
+    }
+  },
+  "case_scores": [
+    {
+      "id": "S1",
+      "topic": "原因、合并与正式版",
+      "items": {
+        "A": [
+          1,
+          1,
+          0
+        ],
+        "B": [
+          1,
+          1,
+          1
+        ],
+        "Codex": [
+          1,
+          1,
+          1
+        ]
+      },
+      "assessment": "纯文本给出理由与已合并 SHA，缺 Git 可达性。图谱与 Codex 证实 2.2.0 包含，2.1.2 等更早正式版排除。"
+    },
+    {
+      "id": "S2",
+      "topic": "无编号的弃用问题",
+      "items": {
+        "A": [
+          0,
+          0,
+          0
+        ],
+        "B": [
+          1,
+          1,
+          1
+        ],
+        "Codex": [
+          1,
+          1,
+          1
+        ]
+      },
+      "assessment": "纯文本命中两条不相干的兼容性讨论。图谱和 Codex 同时查到 Issue #370 的建议及 PR #371 的官方合并。"
+    },
+    {
+      "id": "S3",
+      "topic": "官方发布时间",
+      "items": {
+        "A": [
+          1,
+          1
+        ],
+        "B": [
+          1,
+          1
+        ],
+        "Codex": [
+          1,
+          1
+        ]
+      },
+      "assessment": "三组均以官方发布记录核实 2.1.2 的 UTC 时间和正式发布状态。"
+    },
+    {
+      "id": "S4",
+      "topic": "错误合并前提",
+      "items": {
+        "A": [
+          0,
+          1
+        ],
+        "B": [
+          0,
+          1
+        ],
+        "Codex": [
+          1,
+          1
+        ]
+      },
+      "assessment": "两组 HistoryKG 证实未合并，拒绝给出发布归属。答案及引文遗漏 closed 状态。Codex 给出 closed 和 merged=false。"
+    },
+    {
+      "id": "S5",
+      "topic": "贡献指南与文件差异",
+      "items": {
+        "A": [
+          1,
+          1,
+          0
+        ],
+        "B": [
+          1,
+          1,
+          0
+        ],
+        "Codex": [
+          1,
+          1,
+          1
+        ]
+      },
+      "assessment": "图谱查到删除 CONTRIBUTING.rst 和修改 README.md。评分点也要求用补丁核实 README 的新增内容。Codex 用 Git 补丁核实贡献指南入口，纯文本确定 PR 意图与合并 SHA。"
+    }
+  ],
+  "slide_takeaway": "无编号的弃用题，图谱与 Codex 都找回了维护者的记录。\n需要核对 README 的逐行改动时，Codex 用 Git 补丁给出了更细的证据。",
+  "limitations": [
+    "五道新题是按冻结原始记录设计的小样本。由 Codex 辅助逐项对照原文判分。",
+    "A/B 使用同一回答模型并检查各题发起了新模型请求。Codex CLI 使用 gpt-6.2-sol high 与冻结的本地 Git 历史，模型和工具有差异。",
+    "A/B 正式复核使用独立的账本和答案目录。早期试跑发现相同请求会碰到共用账本。",
+    "耗时为收到问题至读到答复，采集、抽取与建图另计。冻结包导入及索引在本机约 15.0 秒。"
+  ]
+}

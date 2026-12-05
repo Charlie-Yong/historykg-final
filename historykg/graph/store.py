@@ -445,6 +445,118 @@ class GraphStore:
         )
         return [json.loads(r["record"]) for r in self.run(cypher, **params)]
 
+    def search_agent_entities(self, dataset: str, terms: list[str], kinds: list[str],
+                              statuses: list[str], limit: int) -> list[dict]:
+        """Rank graph candidates server-side and hydrate only the matching records."""
+        rows = self.run(
+            "MATCH (n:HGEntity {dataset_id:$dataset}) WHERE n.kind IN $kinds "
+            "AND (size($statuses)=0 OR n.decision_status IN $statuses) "
+            "WITH n, toLower(n.record) AS text "
+            "WITH n, size([term IN $terms WHERE text CONTAINS term]) AS hits "
+            "WHERE size($terms)=0 OR hits>0 "
+            "ORDER BY hits DESC, n.id "
+            "WITH CASE n.kind WHEN 'File' THEN coalesce(n.path,n.id) "
+            "WHEN 'Function' THEN coalesce(n.search_text,n.id) ELSE n.id END AS key, "
+            "head(collect({record:n.record,hits:hits,id:n.id})) AS picked "
+            "RETURN picked.record AS record ORDER BY picked.hits DESC, picked.id LIMIT $limit",
+            dataset=dataset, terms=terms, kinds=kinds, statuses=statuses, limit=limit,
+        )
+        return [json.loads(row["record"]) for row in rows]
+
+    def resolve_agent_entities(self, dataset: str, kind: str, key: str) -> list[dict]:
+        rows = self.run(
+            "MATCH (n:HGEntity {dataset_id:$dataset, kind:$kind}) "
+            "WHERE ($kind='Commit' AND n.sha STARTS WITH $key) "
+            "OR ($kind='Function' AND n.search_text CONTAINS toLower($key)) "
+            "RETURN n.record AS record ORDER BY n.id",
+            dataset=dataset, kind=kind, key=key,
+        )
+        return [json.loads(row["record"]) for row in rows]
+
+    def agent_paths(self, dataset: str, seed: str, depth: int,
+                    offset: int, limit: int, edge_types: tuple[str, ...] = ()) -> list[dict]:
+        hops = 1 if depth == 1 else "1..2"
+        return self.run(
+            "MATCH (s:HGRecord {dataset_id:$dataset,id:$seed}) "
+            f"MATCH p=(s)-[*{hops}]-(t:HGRecord) "
+            "WHERE all(n IN nodes(p) WHERE n.dataset_id=$dataset) "
+            "AND all(r IN relationships(p) WHERE r.dataset_id=$dataset) "
+            "AND (size($edge_types)=0 OR all(r IN relationships(p) WHERE type(r) IN $edge_types)) "
+            "AND all(n IN nodes(p) WHERE single(m IN nodes(p) WHERE m=n)) "
+            "AND (length(p)=1 OR NOT nodes(p)[1].kind IN ['Project','Release','Developer']) "
+            "RETURN [n IN nodes(p)|n.id] AS entity_ids, "
+            "[r IN relationships(p)|r.id] AS relation_ids "
+            "ORDER BY CASE WHEN all(r IN relationships(p) WHERE type(r) IN "
+            "['Closes','ClaimsToClose','MergedAs','Touches','ReachableIn','HasRelease','MentionsPR','ABOUT']) "
+            "THEN 0 ELSE 1 END, length(p), relation_ids, entity_ids SKIP $offset LIMIT $limit",
+            dataset=dataset, seed=seed, offset=offset, limit=limit, edge_types=list(edge_types),
+        )
+
+    def agent_reachable_count(self, dataset: str, seed: str) -> int:
+        rows = self.run(
+            "MATCH (s:HGEntity {dataset_id:$dataset,id:$seed})"
+            "<-[r:ReachableIn]-(c:HGEntity {dataset_id:$dataset}) "
+            "WHERE r.dataset_id=$dataset RETURN count(DISTINCT c) AS total",
+            dataset=dataset, seed=seed,
+        )
+        return rows[0]["total"]
+
+    def agent_neighbors(self, dataset: str, ids: list[str]) -> list[dict]:
+        """Summarize one-hop navigation and file counts without shipping fan-out edges."""
+        rows = self.run(
+            "UNWIND $ids AS id MATCH (s:HGEntity {dataset_id:$dataset,id:id}) "
+            "CALL (s) { "
+            "  OPTIONAL MATCH (s)-[r:Closes|ClaimsToClose|ABOUT]-(n:HGEntity {dataset_id:$dataset}) "
+            "  WHERE r.dataset_id=$dataset "
+            "  WITH n, collect(DISTINCT type(r)) AS kinds ORDER BY n.kind='Decision', n.id "
+            "  RETURN count(CASE WHEN n.kind='Decision' THEN 1 END) AS decision_count, "
+            "    collect(CASE WHEN n IS NOT NULL THEN {record:n.record,types:kinds} END)[..8] AS links "
+            "} "
+            "CALL (s) { "
+            "  OPTIONAL MATCH (s)-[m:MergedAs]->(c:HGEntity {dataset_id:$dataset}) "
+            "  WHERE m.dataset_id=$dataset "
+            "  OPTIONAL MATCH (c)-[t:Touches]->(f:HGEntity {dataset_id:$dataset}) "
+            "  WHERE t.dataset_id=$dataset "
+            "  RETURN count(DISTINCT c)>0 AS merged, count(DISTINCT f.path) AS changed_file_count "
+            "} "
+            "RETURN id, links, decision_count, merged, changed_file_count",
+            dataset=dataset, ids=ids,
+        )
+        for row in rows:
+            row["links"] = [{"entity": json.loads(link["record"]), "types": sorted(link["types"])}
+                            for link in row["links"]]
+        return rows
+
+    def related_agent_prs(self, dataset: str, seed: str) -> list[dict]:
+        shared_issues = self.run(
+            "MATCH (s:HGEntity {dataset_id:$dataset,id:$seed}) "
+            "OPTIONAL MATCH (s)-[r:Closes|ClaimsToClose]->(i:HGEntity {dataset_id:$dataset}) "
+            "WHERE r.dataset_id=$dataset "
+            "WITH s, CASE WHEN s.kind='Issue' THEN s ELSE i END AS issue "
+            "MATCH (p:HGEntity {dataset_id:$dataset})-[e:Closes|ClaimsToClose]->(issue) "
+            "WHERE e.dataset_id=$dataset AND p.id<>$seed "
+            "RETURN DISTINCT p.record AS record, 'shared_issue' AS reason "
+            "ORDER BY record",
+            dataset=dataset, seed=seed,
+        )
+        shared_files = self.run(
+            "MATCH (s:HGEntity {dataset_id:$dataset,id:$seed})"
+            "-[m:MergedAs]->(:HGEntity {dataset_id:$dataset})"
+            "-[t:Touches]->(f:HGEntity {dataset_id:$dataset}) "
+            "WHERE m.dataset_id=$dataset AND t.dataset_id=$dataset AND f.path IS NOT NULL "
+            "WITH DISTINCT f.path AS path "
+            "MATCH (other:HGEntity {dataset_id:$dataset, kind:'File', path:path})"
+            "<-[ot:Touches]-(:HGEntity {dataset_id:$dataset})"
+            "<-[om:MergedAs]-(p:HGEntity {dataset_id:$dataset}) "
+            "WHERE ot.dataset_id=$dataset AND om.dataset_id=$dataset AND p.id<>$seed "
+            "WITH p, count(DISTINCT path) AS overlap "
+            "RETURN p.record AS record, 'shared_changed_file' AS reason "
+            "ORDER BY overlap DESC, p.id LIMIT 20",
+            dataset=dataset, seed=seed,
+        )
+        return [{"entity": json.loads(row["record"]), "reason": row["reason"]}
+                for row in [*shared_issues, *shared_files]]
+
     def fetch_sources(
         self,
         dataset: str,

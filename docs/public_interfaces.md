@@ -101,3 +101,9 @@ python -m historykg.cli --config /本机/全量试跑.json resume JOB_ID
 只供本轮抽取和验收问答共用。用量照常记录。余额不足时构建返回
 `provider_balance_exhausted` 并停在当前阶段；充值后用同一任务号续跑。
 已完成抽取直接复用，401 认证失败和 402 余额不足分别诊断。原有有额度的账本不能切换到该模式。
+
+### 便携 Git 查证回执
+
+冻结包可附带 `frozen/git-evidence.jsonl`。正式版归属回执逐个核对冻结 Release 标签的提交历史。逐行补丁来自已合并提交与其第一父提交的静态差异。回执独立于基线来源和图谱计数。
+
+工作台返回的可选 `git_checks` 指向同一 `QueryResult.evidence` 数组中的证据编号，并给出最高排序候选提交的短摘要。模型回答和本机证据查询都可以展示这些原文。对旧冻结包，仍沿原有 Release 和文件级 Git 证据查询。

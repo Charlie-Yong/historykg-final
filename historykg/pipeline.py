@@ -440,6 +440,7 @@ def query_config(config: dict) -> dict:
     return {
         "database_url": config.get("database_url"),
         "answer": config.get("answer", config.get("model", {})),
+        "agent": config.get("agent", {}),
         "budget": config.get("budget", {}),
         **config.get("graph", {}),
     }

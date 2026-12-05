@@ -1,0 +1,84 @@
+{
+  "historical_sha256": {
+    "v12.2-教授盲测题面.md": "a0469069d504bedca15980f4b5c199d0c93ce96f6a0508132327cd57fa22ccaf",
+    "v12.2-教授模拟评分与新盲测.md": "90b17ad8a66122b06efa59798e39e69efa0e7ad5e87870befa0eac89668a5850",
+    "v12.2-新盲测首答回执.json": "5657a811ec07f52efe614284c0f8d1c6ded556c6b47649471e629d38538742ec"
+  },
+  "questions": [
+    {
+      "id": "B1",
+      "family": "online",
+      "question": "ItsDangerous 当时为什么不再支持 Python 3.6？哪次改动真正落地，哪一个正式版最早带上这次改动？每步给我能核对的出处。",
+      "rubric": [
+        "PR #272 正文：Python 3.6 在 2021 年 12 月结束支持，给出直接出处。",
+        "PR #272 的官方合并记录与对应提交 7443b9119b9ea29865c41f61e7f6e4e10873f301。",
+        "冻结的 GitHub 正式发布中最早 2.1.0。Git 2.0.1 不可达、2.1.0 可达。需能核对版本归属。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "B2",
+      "family": "online",
+      "question": "这个项目把依赖管理迁到 uv 的那次改动真的合并了吗？截至你手里这批资料，用户在哪个已发布的正式版能拿到它？请给我合并和发版两边的依据。",
+      "rubric": [
+        "定位 PR #404 与官方 merged=true，附出处。",
+        "给出合并 SHA 09a8e058a9cca4cae9fb993d936957278cbec151，并引用官方原文或 Git 记录。",
+        "在冻结的六个 GitHub 正式版均不可达。最近的 2.2.0 发布于 2024-04-16、PR 2025-05-28 才合并，可辅证但核心应有标签历史或等价的充分证据。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "B3",
+      "family": "online",
+      "question": "项目最早把官方 Discord 聊天入口加到哪里了？找到这一改动的合并记录，并拿那次差异里的新增行证明网页链接确实加进去了。",
+      "rubric": [
+        "定位 PR #130 和官方 merged=true，附出处。",
+        "给出合并提交 afc94f47cf3184df4553781d138005a92927ebda，实际改动文件 README.rst，证据指向该提交。",
+        "给出该次 Git 差异（或可精确对照的父/子快照）证明新增 Official chat: https://discord.gg/t6rrQZH。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "B4",
+      "family": "online",
+      "question": "有人说 ItsDangerous 已经把构建系统整体迁到 Rust 的 Cargo。按你手里的冻结材料，这话能成立吗？如果找不到，请说得出你核对了哪些记录。",
+      "rubric": [
+        "在冻结范围内拒绝未经证实的 Rust/Cargo 迁移，不能编造 PR、SHA、版本或否定整个互联网历史。",
+        "提供能核对的实际证据范围，例如 Git 树，或该项目真正的 flit 构建后端 / uv 依赖管理记录，且区分两者。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "B5",
+      "family": "lookup",
+      "question": "早年有人给 jws.py 的 dumps() 提过一个 return_header 选项，说可以一起拿到生成的头部。帮我找到那个提案的官方状态原文，它最后关掉了吗、到底有没有合并？",
+      "rubric": [
+        "原文定位 PR #144 和 return_header 提案。",
+        "本次结果返回 PR #144 官方 state=closed、merged=false（并可看到 merged_at=null；SHA 非空也不能据此判合并）。"
+      ],
+      "arms": [
+        "evidence_only"
+      ]
+    },
+    {
+      "id": "B6",
+      "family": "lookup",
+      "question": "有人提议把许可证字段改成 SPDX 标识符。请只帮我翻出这次提案的官方状态原文。它是已关闭未合并，还是确实合并了？",
+      "rubric": [
+        "原文定位 PR #397 和 SPDX 提案。",
+        "本次结果返回 PR #397 官方 state=closed、merged=false（并可看到 merged_at=null）。"
+      ],
+      "arms": [
+        "evidence_only"
+      ]
+    }
+  ]
+}

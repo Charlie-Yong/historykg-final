@@ -16,8 +16,12 @@
 | 问答对比脚本 / Pareto / 未见盲测 | [eval_qa_v2.py](eval_qa_v2.py) · [qa-pareto-summary.json](qa-pareto-summary.json) · [qa-unseen-summary.json](qa-unseen-summary.json) | 公共 6 题 Pareto 寻优、Codex CLI `E` 组双口径审计、`U1–U8` 密封盲测 |
 | 跨仓迁移脚本 / 结果 | [eval_second_repo.py](eval_second_repo.py) · [blinker-generalization.json](blinker-generalization.json) | `pallets-eco/blinker` 零代码修改端到端建图、GraphQL `Closes` 捕获与 `BL1–BL6` 问答对照 |
 | 预算护栏与冷启动复演收据 | [budget_guard.py](budget_guard.py) · [portable-rehearsal-v7.json](portable-rehearsal-v7.json) | 15.0 CNY 硬上限守卫与 `v7` 解包冷启动实测收据（Neo4j 导入、离线回放、6 题实时快问） |
+| 12 月 4 日同资料补测 | [same-corpus-followup-20261204.json](same-corpus-followup-20261204.json) | 五道新题，纯文本 7/13、中位 7.33 秒，图谱 11/13、中位 7.91 秒，本地 Codex 13/13、中位 61.80 秒。A/B 共用模型，Codex 可查本地 Git。采集、抽取、建图另计。按本组五题口径解读。 |
+| v12 工作台本机验收 | [portable-rehearsal-v12.json](portable-rehearsal-v12.json) | 真实在线新题、模拟故障后本机查证和外仓拒答。v12.1 早期无编号预检与 v12.2 成品包实测/浏览器验收见[本地教室盲测验收单](../../../../05-冲A复核/复核记录/教室盲测验收单.md)，不并入历史问答分数；实际教室待测。 |
 
 ---
+
+12 月 5 日另有 v12.2 解包成品六题本机验收，在线首答 7.5/11，只查证据 4/4。该轮统计对应本机浏览器首答，配套报告与课件沿用上表的冻结结果。[实测记录](../../../../05-冲A复核/复核记录/v12.2-教授模拟评分与新盲测.md)
 
 ## 二、已核实关键指标摘要
 
@@ -56,3 +60,5 @@ PYTHONPATH=. .venv/bin/python evaluation/itsdangerous-v2-20261126/eval_extractio
 PYTHONPATH=. .venv/bin/python evaluation/itsdangerous-v2-20261126/eval_qa_v2.py --audit-saved-unseen
 PYTHONPATH=. .venv/bin/python evaluation/itsdangerous-v2-20261126/eval_second_repo.py --audit-saved
 ```
+
+2026-12-05 课程实名版同步到 v12.2，沿用本页对应的已冻结评测文件。课程工作区 `04-课程实名提交版/版本核验-v12.2.json` 记录与彩排包的逐文件对照及实名材料核验。

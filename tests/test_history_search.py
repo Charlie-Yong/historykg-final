@@ -11,6 +11,7 @@ from historykg.pipeline import query_config
 from historykg.query import query
 from historykg.query.history_evidence import (
     ancestry_fragments,
+    decision_passages,
     historical_passages,
     search_intent,
     targeted_paths,
@@ -819,7 +820,14 @@ def test_dual_intent_membership_offline_regression(frozen_regression):
     titles_u6 = [f.get("title") or "" for f in vis_u6]
     assert any("src/itsdangerous/" in f["quote"] for f in vis_u6[:4])
     assert any(t.startswith("2.1.2 →") and "冻结历史不包含" in t for t in titles_u6[:8])
-    assert any(t.startswith("2.2.0 →") and "包含 bc88e945" in t for t in titles_u6[:8])
+    assert any(
+        t.startswith("2.2.0 →") and "包含 bc88e945" in t for t in titles_u6[:8]
+    ) or any(
+        (f.get("title") or "").startswith("冻结正式版逐一核对")
+        and "最早正式版：2.2.0" in f["quote"]
+        and "包含 bc88e945" in f["quote"]
+        for f in vis_u6[:8]
+    )
 
     p_unrel, vis_unrel = _prepared(
         frozen_regression,
@@ -844,7 +852,14 @@ def test_dual_intent_membership_offline_regression(frozen_regression):
     assert "src/itsdangerous/timed.py" in quotes_big
     assert "tests/test_itsdangerous/test_serializer.py" in quotes_big
     assert any(t.startswith("2.1.2 →") and "冻结历史不包含" in t for t in titles_big[:8])
-    assert any(t.startswith("2.2.0 →") and "包含 05c805fc" in t for t in titles_big[:8])
+    assert any(
+        t.startswith("2.2.0 →") and "包含 05c805fc" in t for t in titles_big[:8]
+    ) or any(
+        (f.get("title") or "").startswith("冻结正式版逐一核对")
+        and "最早正式版：2.2.0" in f["quote"]
+        and "包含 05c805fc" in f["quote"]
+        for f in vis_big[:8]
+    )
 
 
 def test_prerelease_end_to_end_citations_from_query_entry(frozen_regression):
@@ -879,6 +894,33 @@ def test_prerelease_end_to_end_citations_from_query_entry(frozen_regression):
             for e in res["evidence"]
         )
     assert search_intent("2.1.0 正式版为什么这样改？") is None
+
+
+def test_freeform_evidence_only_returns_originals_without_calling_model(frozen_regression):
+    def unexpected_answerer(**kwargs):
+        pytest.fail("Local evidence lookup must never call a model")
+
+    dataset, cfg = frozen_regression
+    question = "PR #373 的合并提交首度随哪个正式 GitHub Release 发出？"
+    request = dict(dataset_id=dataset, question=question, filters={"answer_mode": "evidence"})
+    result = query(request, config={**cfg, "answerer": unexpected_answerer}).model_dump()
+    original_ids = set(result["lookup_evidence_ids"])
+    fragments = [item for item in result["evidence"] if item["evidence_id"] in original_ids]
+    assert result["status"] == "ok"
+    assert result["claims"] == []
+    assert result["paths"]
+    assert "answer_ms" not in result["timings_ms"]
+    assert any("2.2.0" in item["context_note"] and "bc88e945" in item["quote"]
+               for item in fragments if item.get("context_note"))
+
+
+def test_unmerged_pr_lookup_preserves_official_lifecycle_state(frozen_regression):
+    _, visible = _prepared(
+        frozen_regression, "PR #361 有没有合并，算是随某次正式版发布了吗？", "B"
+    )
+    official = [v["quote"] for v in visible if v["url"].endswith("/pulls/361")]
+    assert any('"merged": false' in quote for quote in official)
+    assert any('"state": "closed"' in quote for quote in official)
 
 
 def test_decision_distinguishes_rejected_and_accepted_with_execution_chain(frozen_regression):
@@ -1195,3 +1237,744 @@ def test_graphql_closes_collection_validation_and_answer(tmp_path, monkeypatch):
 
     text_only = prepare_query(request, config={"system": "A", "graph_expand_seeds": False})
     assert not text_only["paths"] and not text_only["retrieval_notices"]
+
+
+def test_repo_terms_filtered_from_lexical_and_decision_terms(tmp_path):
+    from historykg import collector
+    from historykg.ingest.github import ThreadPayload
+    from historykg.ingest.index import repo_terms
+    from historykg.query.retrieval import decision_terms, tokens
+
+    assert repo_terms("pallets-eco/blinker") == {"pallets-eco", "pallets", "eco", "blinker"}
+    assert "samplelib" not in tokens("SampleLib 支持 UTC 吗？", repo="org/samplelib")
+    assert "utc" in tokens("SampleLib 支持 UTC 吗？", repo="org/samplelib")
+    assert decision_terms("SampleLib 为什么改用 UTC？", repo="org/samplelib") == {"utc"}
+    # If the query literally asks only for the repo name, keep it instead of returning empty.
+    assert "samplelib" in tokens("SampleLib", repo="org/samplelib")
+
+    db_url = "sqlite:///" + (tmp_path / "idx.sqlite3").as_posix()
+    assert collector.initialize_database(db_url)["status"] == "ok"
+    payloads = [
+        ThreadPayload(
+            repo="org/samplelib",
+            number=1,
+            thread_type="issue",
+            thread={
+                "id": 1,
+                "number": 1,
+                "title": "Crash in samplelib",
+                "body": "samplelib samplelib samplelib fails on import",
+                "html_url": "https://github.com/org/samplelib/issues/1",
+                "user": {"login": "u1"},
+                "created_at": "2024-01-01T00:00:00Z",
+            },
+        ),
+        ThreadPayload(
+            repo="org/samplelib",
+            number=2,
+            thread_type="pr",
+            thread={
+                "id": 2,
+                "number": 2,
+                "title": "datetimes are timezone-aware utc",
+                "body": "closes #10",
+                "html_url": "https://github.com/org/samplelib/pull/2",
+                "user": {"login": "u2"},
+                "created_at": "2024-01-02T00:00:00Z",
+            },
+        ),
+    ]
+    assert collector.index_threads(payloads, database_url=db_url)["status"] == "ok"
+    res = collector.search_history(
+        "org/samplelib", "SampleLib 改成 UTC 合并了吗？", database_url=db_url
+    )
+    assert [h["number"] for h in res["hits"]] == [2]
+
+
+def test_resolve_seeds_prevents_historical_file_snapshots_from_starving_proposals():
+    from historykg.query.retrieval import resolve_seeds
+
+    entities = [
+        {"id": f"File:snap{i:02d}", "type": "File", "key": f"f{i}", "properties": {"path": "a.py"}}
+        for i in range(12)
+    ] + [
+        {
+            "id": "Issue:iss1",
+            "type": "Issue",
+            "key": 1,
+            "properties": {"number": 1, "title": "CustomTokenSerializer"},
+        }
+    ]
+    subjects = [
+        {
+            "subject_id": f"File:snap{i:02d}",
+            "repo": "demo/lib",
+            "entity_type": "File",
+            "display_name": "a.py",
+            "aliases": ["CustomTokenSerializer", "a.py"],
+            "source_ids": [],
+        }
+        for i in range(12)
+    ] + [
+        {
+            "subject_id": "Issue:iss1",
+            "repo": "demo/lib",
+            "entity_type": "Issue",
+            "display_name": "CustomTokenSerializer",
+            "aliases": ["1"],
+            "source_ids": [],
+        }
+    ]
+    pkg = {"manifest": {"repo": "demo/lib"}, "entities": entities, "subjects": subjects}
+
+    seeds, _ = resolve_seeds(
+        "早年有人提议让 CustomTokenSerializer 支持永不过期，合并了吗？", pkg, []
+    )
+    assert seeds == ["Issue:iss1"]
+    assert all(not s.startswith("File:") for s in seeds)
+
+    # Without discussion focus, ambiguous non-path file snapshots are capped so source seeds fit.
+    code_seeds, _ = resolve_seeds("CustomTokenSerializer", pkg, [])
+    assert code_seeds[0] == "Issue:iss1"
+    assert sum(s.startswith("File:") for s in code_seeds) <= 2
+
+
+def test_inferred_search_intent_and_bilingual_expansion_guards_and_sanitizer(tmp_path, monkeypatch):
+    import httpx
+
+    from historykg.llm.expand import (
+        expand_query_terms,
+        sanitize_code_symbols,
+        sanitize_expansion_keywords,
+        sanitize_intent,
+        should_expand_query,
+    )
+    from historykg.query.history_evidence import inferred_search_intent
+
+    # Explicit search_intent stays unchanged; numberless lookup uses inferred_search_intent.
+    q_merge = "SampleLib 把日期时间改成带时区的 UTC，那次改动真的合并了吗？"
+    assert search_intent(q_merge) is None
+    assert inferred_search_intent(q_merge) == "change"
+    q_rel = "把日期时间改成带时区 UTC 的改动，最早进了哪个正式版？"
+    assert search_intent(q_rel) is None
+    assert inferred_search_intent(q_rel) == "membership"
+    assert inferred_search_intent("PR #151 合并了吗？") is None
+    assert inferred_search_intent("2.0.1 是哪天出的？") is None
+
+    # Guard rules: skipped in evidence mode, explicit routed queries, releases, code, external.
+    assert should_expand_query(q_merge, answer_mode="evidence") == (False, "evidence_mode")
+    assert should_expand_query("PR #151 合并了吗？") == (False, "explicit_reference")
+    assert should_expand_query("2.0.1 是哪天出的？") == (False, "explicit_release")
+    assert should_expand_query("src/mod.py 的 load 做了什么？") == (False, "explicit_code_or_sha")
+    assert should_expand_query("Was timezone-aware datetime merged?") == (False, "no_cjk")
+    assert should_expand_query(
+        "https://github.com/other/repo/pull/5 合并了吗？", repo="demo/lib"
+    ) == (False, "external_project")
+    assert should_expand_query(q_merge, repo="demo/samplelib") == (True, "eligible")
+    # Colloquial phrasings missed by regex (numbered or English) trigger ambiguous_intent.
+    assert should_expand_query("PR #374 发到用户手里了没？") == (True, "ambiguous_intent")
+    assert should_expand_query(
+        "Did the timezone-aware datetime patch ever ship to users?"
+    ) == (True, "ambiguous_intent")
+
+    # Sanitizer: strips hallucinated numbers, SHAs, URLs, repo names, filler words, duplicates.
+    sanitized = sanitize_expansion_keywords(
+        [
+            "timezone-aware",
+            "datetime",
+            "UTC",
+            "#151",
+            "pr151",
+            "issue-150",
+            "1a9b8d1f9968eb24",
+            "https://github.com/org/samplelib/pull/151",
+            "samplelib",
+            "merged",
+            "2.0.0",
+            "value",
+            "parameter",
+            "validation",
+            "patch",
+            "user",
+            "never-expire",
+        ],
+        repo="org/samplelib",
+        question="SampleLib 把日期时间改成带时区的 UTC，支持永不过期吗？",
+    )
+    assert "timezone" in sanitized and "aware" in sanitized and "datetime" in sanitized
+    assert "never" in sanitized and "expire" in sanitized
+    assert not any(
+        bad in sanitized
+        for bad in (
+            "151", "pr151", "issue-150", "1a9b8d1f9968eb24", "samplelib",
+            "merged", "utc", "value", "parameter", "validation", "patch", "user",
+        )
+    )
+    assert len(sanitized) <= 8
+
+    symbols = sanitize_code_symbols(
+        ["TimedSerializer.loads()", "load_payload", "self", "#123", "1a9b8d1f", "samplelib", "a/b"],
+        repo="org/samplelib",
+    )
+    assert symbols == ["TimedSerializer.loads", "load_payload"]
+    assert sanitize_intent("membership") == "membership"
+    assert sanitize_intent("bogus") == "general"
+
+    # expand_query_terms uses non-thinking fast JSON call, caches repeat, and fails open.
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "unit-test-key")
+    calls = []
+
+    def ok_handler(request):
+        body = json.loads(request.content)
+        assert body["thinking"] == {"type": "disabled"}
+        assert body["max_tokens"] == 1536
+        assert body["temperature"] == 0
+        calls.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "model": "deepseek-flash",
+                "usage": {
+                    "prompt_tokens": 50,
+                    "completion_tokens": 24,
+                    "completion_tokens_details": {"reasoning_tokens": 0},
+                },
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "intent": "membership",
+                                    "keywords": [
+                                        "timezone-aware", "datetime", "pr151", "samplelib",
+                                    ],
+                                    "code_symbols": ["TimedSerializer.loads()", "self"],
+                                    "needs_diff": False,
+                                    "needs_release": True,
+                                    "needs_official_status": True,
+                                }
+                            )
+                        },
+                    }
+                ],
+            },
+        )
+
+    budget_cfg = {"ledger_path": str(tmp_path / "ledger.sqlite3"), "approved_cny": 5}
+    first = expand_query_terms(
+        dataset_id="ds1",
+        repo="org/samplelib",
+        question=q_merge,
+        config={"model_id": "deepseek-flash"},
+        budget=budget_cfg,
+        output_root=tmp_path / "llm",
+        transport=httpx.MockTransport(ok_handler),
+    )
+    assert first["status"] == "ok"
+    assert first["terms"] == ["timezone", "aware", "timezone-aware", "datetime"]
+    assert first["intent"] == "membership"
+    assert first["code_symbols"] == ["TimedSerializer.loads"]
+    assert first["needs_release"] is True
+    assert first["needs_official_status"] is True
+    assert first["needs_diff"] is False
+    assert len(calls) == 1
+
+    cached = expand_query_terms(
+        dataset_id="ds1",
+        repo="org/samplelib",
+        question=q_merge,
+        config={"model_id": "deepseek-flash"},
+        budget=budget_cfg,
+        output_root=tmp_path / "llm",
+        transport=httpx.MockTransport(ok_handler),
+    )
+    assert cached["cache_hit"] is True and len(calls) == 1
+
+    def timeout_handler(_request):
+        raise httpx.ReadTimeout("simulated timeout")
+
+    failed = expand_query_terms(
+        dataset_id="ds2",
+        repo="org/samplelib",
+        question=q_merge,
+        config={"model_id": "deepseek-flash"},
+        budget=budget_cfg,
+        output_root=tmp_path / "llm",
+        transport=httpx.MockTransport(timeout_handler),
+    )
+    assert failed["status"] == "failed" and failed["terms"] == []
+
+
+def test_numberless_blind_check_offline_and_expanded_regression(frozen_regression):
+    from app.visuals import focus_lookup_paths, ordered_paths
+
+    dataset, cfg = frozen_regression
+
+    # 1. Blind-test Q2 in OFFLINE evidence-only mode: zero model calls, PR #39 official API state,
+    # and graph paths focused on PR #39 with zero historical File->Defines pollution.
+    def forbidden_call(**_kwargs):
+        pytest.fail("Offline evidence mode must never invoke expander or answerer")
+
+    q2 = (
+        "ItsDangerous 早年有人提议让 TimedJSONWebSignatureSerializer 支持永不过期，"
+        "这个提案最后真的合并了吗？请找关闭和合并状态的原文。"
+    )
+    res_q2 = query(
+        dict(dataset_id=dataset, question=q2, filters={"answer_mode": "evidence"}),
+        config={**cfg, "answerer": forbidden_call, "query_expander": forbidden_call},
+    ).model_dump()
+    assert res_q2["status"] == "ok"
+    assert res_q2["claims"] == []
+    assert "answer_ms" not in res_q2["timings_ms"]
+    assert res_q2["query_expansion"]["reason"] == "evidence_mode"
+    lookup_ids = set(res_q2["lookup_evidence_ids"])
+    lookup_items = [e for e in res_q2["evidence"] if e["evidence_id"] in lookup_ids]
+    pr39_api = [e["quote"] for e in lookup_items if e["url"].endswith("/pulls/39")]
+    assert any('"merged": false' in q and '"merged_at": null' in q for q in pr39_api)
+    assert any('"state": "closed"' in q for q in pr39_api)
+    focused = ordered_paths(
+        focus_lookup_paths(
+            res_q2["paths"], res_q2["query"], focus_ids=res_q2.get("focus_seed_ids") or ()
+        ),
+        res_q2["claims"],
+        res_q2["evidence"],
+    )
+    assert focused
+    assert any(
+        e.get("type") == "PullRequest" and e.get("properties", {}).get("number") == 39
+        for e in focused[0]["entities"]
+    )
+    assert all(r["type"] != "Defines" for r in focused[0]["relations"])
+
+    # 2. Blind-test Q1 with constrained bilingual keywords: PR #151 official merge SHA & graph path.
+    q1 = "ItsDangerous 把日期时间改成带时区的 UTC，那次改动真的合并了吗？请给出合并提交和原文依据。"
+    p_q1 = prepare_query(
+        dict(dataset_id=dataset, question=q1, kind="search"),
+        config={**cfg, "system": "B"},
+        extra_terms=["datetime", "timezone", "aware"],
+    )
+    vis_q1 = render_context(p_q1["candidates"], max_characters=12000)["fragments"]
+    assert any(
+        f["url"].endswith("/pulls/151")
+        and '"merged": true' in f["quote"]
+        and "1a9b8d1f9968eb248bda69f39d373a6330b692ba" in f["quote"]
+        for f in vis_q1[:4]
+    )
+    assert any(
+        any(r["type"] == "MergedAs" for r in path["relations"])
+        and any(
+            e.get("type") == "PullRequest" and e.get("properties", {}).get("number") == 151
+            for e in path["entities"]
+        )
+        for path in p_q1["paths"]
+    )
+
+    # 3. Pure-Chinese decision question with bilingual keywords finds real timezone Decisions,
+    # while false-premise pure-Chinese decision still returns empty + gap notice.
+    p_dec = prepare_query(
+        dict(dataset_id=dataset, question="为什么把日期时间改成带时区？", kind="search"),
+        config={**cfg, "system": "B"},
+        extra_terms=["datetime", "timezone", "aware"],
+    )
+    assert p_dec["search_intent"] == "decision"
+    assert not p_dec["retrieval_notices"]
+    assert any(path["entity_ids"][0].startswith("Decision:") for path in p_dec["paths"])
+
+    p_false = prepare_query(
+        dict(dataset_id=dataset, question="为什么移除了区块链支付？", kind="search"),
+        config={**cfg, "system": "B"},
+        extra_terms=["blockchain", "payment"],
+    )
+    assert p_false["search_intent"] == "decision"
+    assert p_false["retrieval_notices"]
+    assert all(
+        not n.startswith("Decision:") for path in p_false["paths"] for n in path["entity_ids"]
+    )
+
+    # 4. Colloquial numbered shipping question routed via structured query_hints (ambiguous_intent).
+    q_colloq_pr = "PR #374 发到用户手里了没？"
+    p_colloq_pr = prepare_query(
+        dict(dataset_id=dataset, question=q_colloq_pr, kind="search"),
+        config={**cfg, "system": "B"},
+        query_hints={"intent": "membership", "needs_release": True},
+    )
+    assert p_colloq_pr["search_intent"] is None
+    assert p_colloq_pr["effective_intent"] == "membership"
+    vis_colloq_pr = render_context(p_colloq_pr["candidates"], max_characters=12000)["fragments"]
+    assert any(
+        f["url"].endswith("/pulls/374") and '"merged": true' in f["quote"]
+        for f in vis_colloq_pr
+    )
+    assert any(
+        "2.2.0 →" in (f.get("title") or "") and "包含 " in (f.get("title") or "")
+        for f in vis_colloq_pr
+    )
+
+    # 5. Colloquial numberless shipping upgrades to membership + ReachableIn release proofs.
+    q_colloq_ship = "那个把日期时间改成带时区的补丁，最后到底发到用户手里没有？"
+    p_colloq_ship = prepare_query(
+        dict(dataset_id=dataset, question=q_colloq_ship, kind="search"),
+        config={**cfg, "system": "B"},
+        extra_terms=["datetime", "timezone", "aware"],
+        query_hints={"intent": "membership", "needs_release": True},
+    )
+    assert p_colloq_ship["effective_intent"] == "membership"
+    vis_ship = render_context(p_colloq_ship["candidates"], max_characters=12000)["fragments"]
+    assert any(f["url"].endswith("/pulls/151") and '"merged": true' in f["quote"] for f in vis_ship)
+    assert any(
+        "2.0.0 →" in (f.get("title") or "") and "包含 " in (f.get("title") or "")
+        for f in vis_ship
+    ) or any(
+        "官方 PR #151" in f["quote"] and "最早正式版：2.0.0" in f["quote"]
+        for f in vis_ship
+    )
+
+    # 6. Compound Decision + Release returns BOTH rationale discussions AND ReachableIn proofs.
+    q_compound = "为什么去掉 simplejson？最早进了哪个正式版？"
+    p_compound = prepare_query(
+        dict(dataset_id=dataset, question=q_compound, kind="search"),
+        config={**cfg, "system": "B"},
+        query_hints={"intent": "decision", "needs_release": True},
+    )
+    assert p_compound["effective_intent"] == "decision"
+    assert any(
+        any(r["type"] == "ReachableIn" for r in path["relations"])
+        for path in p_compound["paths"]
+    )
+    vis_comp = render_context(p_compound["candidates"], max_characters=12000)["fragments"]
+    assert any("/pull/152" in f["url"] or "/pulls/152" in f["url"] for f in vis_comp)
+    assert any(
+        "2.0.0 →" in (f.get("title") or "") and "包含 " in (f.get("title") or "")
+        for f in vis_comp
+    ) or any(
+        "官方 PR #152" in f["quote"] and "最早正式版：2.0.0" in f["quote"]
+        for f in vis_comp
+    )
+
+    # 7. Path-free code lookup via structured code_symbols AST scan.
+    q_code = "TimedSerializer 的 loads 方法是怎么检查过期时间的？"
+    p_code = prepare_query(
+        dict(dataset_id=dataset, question=q_code, kind="search"),
+        config={**cfg, "system": "B"},
+        query_hints={"intent": "code", "code_symbols": ["TimedSerializer.loads"]},
+    )
+    assert p_code["effective_intent"] == "code"
+    assert "src/itsdangerous/timed.py#L" in (p_code["candidates"][0].get("detail_url") or "")
+    vis_code = render_context(p_code["candidates"], max_characters=12000)["fragments"]
+    assert any(
+        "src/itsdangerous/timed.py#L" in (f.get("title") or "")
+        and "def loads" in f["quote"]
+        for f in vis_code
+    )
+
+    # 8. Tagless release overview query returns official release list + HasRelease paths.
+    q_rel_list = "ItsDangerous 有哪些正式版？分别是什么时候发布的？"
+    p_rel_list = prepare_query(
+        dict(dataset_id=dataset, question=q_rel_list, kind="search"),
+        config={**cfg, "system": "B"},
+        query_hints={"intent": "release"},
+    )
+    assert p_rel_list["effective_intent"] == "release"
+    assert any(
+        any(r["type"] == "HasRelease" for r in path["relations"])
+        for path in p_rel_list["paths"]
+    )
+    assert p_rel_list["candidates"]
+    assert "正式版清单" in (p_rel_list["candidates"][0].get("title") or "")
+    assert "未找到" not in (p_rel_list["candidates"][0].get("title") or "")
+
+
+def test_structured_query_understanding_ast_and_tagless_release_unit():
+    from historykg.query.history_evidence import python_method_passages
+
+    repo = "demo/library"
+    head_sha = "a" * 40
+    code_text = (
+        "class SampleSigner:\n"
+        "    def verify(self, token):\n"
+        "        return bool(token)\n"
+    )
+    test_text = (
+        "class SampleSigner:\n"
+        "    def verify(self, token):\n"
+        "        return False\n"
+    )
+    sources = [
+        source(
+            "api_response",
+            {"object": {"sha": head_sha}},
+            f"https://api.github.com/repos/{repo}/git/ref/heads/main",
+            1,
+        ),
+        {
+            "kind": "code",
+            "text": test_text,
+            "source_id": "code-test",
+            "url": f"https://github.com/{repo}/blob/{head_sha}/tests/test_signer.py",
+            "repo": repo,
+        },
+        {
+            "kind": "code",
+            "text": code_text,
+            "source_id": "code-src",
+            "url": f"https://github.com/{repo}/blob/{head_sha}/src/demo/signer.py",
+            "repo": repo,
+        },
+        source(
+            "api_response",
+            [
+                {
+                    "tag_name": "1.0.0",
+                    "published_at": "2023-01-01T00:00:00Z",
+                    "draft": False,
+                    "prerelease": False,
+                    "html_url": f"https://github.com/{repo}/releases/tag/1.0.0",
+                },
+                {
+                    "tag_name": "2.0.0rc1",
+                    "published_at": "2024-01-01T00:00:00Z",
+                    "draft": False,
+                    "prerelease": True,
+                    "html_url": f"https://github.com/{repo}/releases/tag/2.0.0rc1",
+                },
+                {
+                    "tag_name": "2.0.0",
+                    "published_at": "2024-02-01T00:00:00Z",
+                    "draft": False,
+                    "prerelease": False,
+                    "html_url": f"https://github.com/{repo}/releases/tag/2.0.0",
+                },
+            ],
+            f"https://api.github.com/repos/{repo}/releases",
+            2,
+        ),
+    ]
+    # Path-free AST lookup prioritizes src/ ahead of tests/ and attaches line anchor.
+    code_hits = python_method_passages(
+        sources, repo, "SampleSigner 的 verify 方法做了什么？", symbol_hints=["SampleSigner.verify"]
+    )
+    assert code_hits
+    assert code_hits[0]["detail_url"].startswith(
+        f"https://github.com/{repo}/blob/{head_sha}/src/demo/signer.py#L2-L3"
+    )
+    assert "def verify" in code_hits[0]["quote"]
+
+    # Tagless release overview lists official releases only (excluding prerelease) in reverse order.
+    pkg = {"manifest": {"repo": repo}, "entities": [], "relations": [], "sources": sources}
+    rel_hits = historical_passages(pkg, "这个项目有哪些正式版？", "release", [])
+    assert len(rel_hits) == 2
+    assert "2.0.0, 1.0.0" in (rel_hits[0].get("title") or "")
+    assert "未找到" not in (rel_hits[0].get("title") or "")
+
+
+def test_query_entry_expansion_fail_open_usage_merge_and_evidence_zero_call(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from historykg.io import make_source
+
+    src = make_source(
+        dataset_id="d_exp",
+        repo="org/samplelib",
+        kind="pr_body",
+        url="https://github.com/org/samplelib/pull/5",
+        origin_key="org/samplelib:body:5",
+        text="Add timezone-aware datetime parsing.",
+        title="timezone-aware datetime",
+        retrieved_at="2026-12-04T00:00:00Z",
+    )
+    package = {
+        "manifest": {
+            "dataset_id": "d_exp",
+            "repo": "org/samplelib",
+            "profile_version": "course_small_v1",
+            "gaps": [],
+        },
+        "dataset_dir": str(tmp_path),
+        "fingerprint": "fp-exp",
+        "retrieval_index": {"backend": "sqlite"},
+        "sources": [src],
+        "entities": [],
+        "relations": [],
+        "evidence": [],
+        "subjects": [],
+    }
+    graph = SimpleNamespace(
+        snapshot=lambda _dataset: package,
+        paths=lambda *_args, **_kwargs: [],
+    )
+    monkeypatch.setattr("historykg.query.service.GraphStore", lambda _cfg: nullcontext(graph))
+    monkeypatch.setattr("historykg.query.service.verify_index", lambda *_args: None)
+    seen_extra = []
+
+    def fake_retrieve(question, pkg, *, database_url, scoped_url=None, extra_terms=None,
+                      prioritize_titles=False):
+        seen_extra.append((question, list(extra_terms or ())))
+        return {
+            "backend": {},
+            "source_ids": [src["source_id"]],
+            "scores": {src["source_id"]: 1.0},
+            "origins": {},
+            "raw_discussion": {"status": "ok", "hits": []},
+            "mapped_hits": [],
+        }
+
+    monkeypatch.setattr("historykg.query.service.retrieve", fake_retrieve)
+
+    def fake_answerer(**kwargs):
+        from historykg.ids import evidence_id
+
+        assert kwargs["question"] == "把日期时间改成带时区了吗？"
+        frag = kwargs["context"][0]
+        eid = evidence_id("org/samplelib", frag["source_id"], 0, len(frag["quote"]), frag["quote"])
+        return {
+            "status": "ok",
+            "claims": [{"text": "已支持", "evidence_ids": [eid]}],
+            "evidence": [{**frag, "dataset_id": "d_exp", "evidence_id": eid}],
+            "gaps": [],
+            "run_id": "ans-1",
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 20,
+                "known_usage_attempts": 1,
+                "actual_requests": 1,
+                "charged_upper_cny": 0.001,
+                "new_charge_upper_cny": 0.001,
+            },
+            "context": {"fragments": kwargs["context"]},
+        }
+
+    def fake_expander(**_kwargs):
+        return {
+            "status": "ok",
+            "terms": ["timezone-aware", "datetime", "#999", "samplelib"],
+            "run_id": "exp-1",
+            "elapsed_ms": 120.5,
+            "cache_hit": False,
+            "usage": {
+                "prompt_tokens": 40,
+                "completion_tokens": 10,
+                "known_usage_attempts": 1,
+                "actual_requests": 1,
+                "charged_upper_cny": 0.0005,
+                "new_charge_upper_cny": 0.0005,
+            },
+        }
+
+    req = {"dataset_id": "d_exp", "question": "把日期时间改成带时区了吗？"}
+    res = query(
+        req,
+        config={
+            "answerer": fake_answerer,
+            "query_expander": fake_expander,
+            "query_output_root": str(tmp_path / "q"),
+        },
+    ).model_dump()
+    assert res["status"] == "ok"
+    assert res["query_expansion"]["terms"] == ["timezone", "aware", "timezone-aware", "datetime"]
+    assert seen_extra[-1] == (
+        "把日期时间改成带时区了吗？",
+        ["timezone", "aware", "timezone-aware", "datetime"],
+    )
+    assert res["usage"]["actual_requests"] == 2
+    assert res["usage"]["prompt_tokens"] == 140
+    assert res["usage"]["charged_upper_cny"] == 0.0015
+    assert res["timings_ms"]["expand_ms"] == 120.5
+
+    # If the expander raises, query() fails open and still answers normally.
+    def broken_expander(**_kwargs):
+        raise RuntimeError("network hiccup")
+
+    res_fail_open = query(
+        req,
+        config={
+            "answerer": fake_answerer,
+            "query_expander": broken_expander,
+            "query_output_root": str(tmp_path / "q"),
+        },
+    ).model_dump()
+    assert res_fail_open["status"] == "ok"
+    assert res_fail_open["query_expansion"]["status"] == "failed"
+    assert res_fail_open["query_expansion"]["terms"] == []
+
+    # Evidence-only mode must NEVER invoke expander or answerer.
+    def forbidden(**_kwargs):
+        pytest.fail("Evidence mode must never invoke expander or answerer")
+
+    res_ev = query(
+        {**req, "filters": {"answer_mode": "evidence"}},
+        config={
+            "answerer": forbidden,
+            "query_expander": forbidden,
+            "query_output_root": str(tmp_path / "q"),
+        },
+    ).model_dump()
+    assert res_ev["status"] == "ok"
+    assert res_ev["query_expansion"]["reason"] == "evidence_mode"
+    assert "answer_ms" not in res_ev["timings_ms"]
+
+
+def test_portable_git_evidence_pairs_exact_merge_with_release_and_patch(tmp_path):
+    from historykg.io import make_source, write_jsonl
+    from historykg.query.frozen_git import FILENAME
+
+    repo, dataset_id = "demo/library", "dataset:portable"
+    merged_sha, rejected_sha = "1" * 40, "2" * 40
+
+    def receipt(sha, check, body):
+        return make_source(
+            dataset_id=dataset_id, repo=repo, kind="git_output",
+            url=f"https://github.com/{repo}/commit/{sha}", text=body,
+            origin_key=f"git:{sha}:{check}", retrieved_at="2026-11-16T00:00:00Z",
+            git_metadata={"check": check, "commit_sha": sha},
+        )
+
+    patch = (
+        "diff --git a/README.rst b/README.rst\n"
+        "--- a/README.rst\n+++ b/README.rst\n@@ -1 +1 @@\n-old line\n+new line\n"
+    )
+    original = [
+        receipt(merged_sha, "release_membership", "1.0 不包含；1.1 包含\n"),
+        receipt(merged_sha, "first_parent_patch", patch),
+        receipt(rejected_sha, "first_parent_patch", patch.replace("new line", "rejected line")),
+    ]
+    write_jsonl(tmp_path / FILENAME, original)
+    package = {
+        "manifest": {"repo": repo, "dataset_id": dataset_id},
+        "dataset_dir": str(tmp_path),
+        "entities": [],
+        "sources": [
+            source("api_response", dict(merged=merged, merge_commit_sha=sha, merged_at=None),
+                   f"https://api.github.com/repos/{repo}/pulls/{num}", num)
+            for num, sha, merged in [(42, merged_sha, True), (43, rejected_sha, False)]
+        ],
+    }
+    passages = decision_passages(
+        {**package, "evidence": []}, "这个改动为什么做，哪一个正式版收进去了？", [],
+        needs_release=True, needs_diff=True, extra_numbers=[42, 43],
+    )
+    assert any("1.0 不包含；1.1 包含" in f["quote"] for f in passages[:3])
+    assert any("README.rst" in f["quote"] and "+new line" in f["quote"] for f in passages)
+    assert not any("+rejected line" in f["quote"] for f in passages)
+    for receipt_source in original[:2]:
+        selected = [f for f in passages if f["source_id"] == receipt_source["source_id"]]
+        assert selected
+        assert all(
+            f["quote"] == receipt_source["text"][f["start"]:f["end"]] for f in selected
+        )
+
+
+def test_release_discussion_and_created_time_retain_exact_official_offsets():
+    repo = "demo/library"
+    raw = source("api_response", [{
+        "tag_name": "1.2.3", "draft": False, "prerelease": False,
+        "created_at": "2026-11-01T15:00:00Z", "published_at": "2026-11-01T15:00:09Z",
+        "body": "Maintenance moves to the stable release branch.",
+    }], f"https://api.github.com/repos/{repo}/releases", 1)
+    package = {"manifest": {"repo": repo}, "entities": [], "sources": [raw]}
+    parts = historical_passages(package, "1.2.3 的创建时间、公告和发布时间？", "release", [])
+    assert any("15:00:09Z" in p["quote"] for p in parts)
+    assert any("15:00:00Z" in p["quote"] and "9 秒" in p["title"] for p in parts)
+    assert any("Maintenance moves" in p["quote"] for p in parts)
+    assert all(p["quote"] == raw["text"][p["start"]:p["end"]] for p in parts)

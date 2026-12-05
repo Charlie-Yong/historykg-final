@@ -1,0 +1,59 @@
+{
+  "scope": "本机 macOS。由 Streamlit 测试工具操纵与桌面相同的表单和渲染逻辑，接入真实 Neo4j 与本机 SQLite；在线案例使用真实百炼模型，故障场景只模拟模型失败。教室实机待验。",
+  "verified_at": "2026-12-04T18:27:49+08:00",
+  "cases": [
+    {
+      "case": "真实在线新题",
+      "question": "ItsDangerous 的 PR #385 为 Python 3.13 测试落到了哪个合并提交？实际改了哪些文件？请给出官方合并与文件差异出处。",
+      "status": "ok",
+      "ui_seconds": 5.809,
+      "timings_ms": {
+        "retrieve_graph": 1287.679,
+        "total": 5589.362,
+        "answer_ms": 4301.683
+      },
+      "paths": 50,
+      "checked_excerpts": 2,
+      "claims": [
+        "PR #385 已合并，官方记录的合并提交 SHA 为 6ca10918f91a4903d7cab480ae2084441fe01e72，合并时间为 2024-05-11T17:35:05Z。",
+        "从基线提交 3ddb1ce418712d02f674a171b3f13ab20f6839a7 到合并提交 6ca10918f91a4903d7cab480ae2084441fe01e72 的差异显示，共修改了 4 个文件：.github/workflows/tests.yaml、requirements/dev.txt、requirements/tests.txt、tox.ini，状态均为 M（修改）。"
+      ],
+      "expected_files": [
+        ".github/workflows/tests.yaml",
+        "requirements/dev.txt",
+        "requirements/tests.txt",
+        "tox.ini"
+      ],
+      "cache": "see live audit"
+    },
+    {
+      "case": "模拟模型故障后查新题",
+      "question": "ItsDangerous 的 PR #374 合并后，哪个 GitHub 正式版第一次收进了这次改动？",
+      "status": "ok",
+      "ui_seconds": 0.941,
+      "timings_ms": {
+        "retrieve_graph": 734.777,
+        "total": 746.307
+      },
+      "paths": 50,
+      "checked_excerpts": 8,
+      "claims": [],
+      "expected_release": "2.2.0",
+      "additional_model_calls": 0
+    },
+    {
+      "case": "越出冻结仓库",
+      "question": "请查 https://github.com/pallets-eco/blinker/pull/141 的改动",
+      "status": "unsupported",
+      "ui_seconds": 0.139,
+      "timings_ms": {
+        "retrieve_graph": 29.992,
+        "total": 30.639
+      },
+      "paths": 0,
+      "checked_excerpts": 0,
+      "claims": [],
+      "additional_model_calls": 0
+    }
+  ]
+}

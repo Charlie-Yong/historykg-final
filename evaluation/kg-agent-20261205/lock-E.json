@@ -1,0 +1,121 @@
+{
+  "historical_sha256": {
+    "blinker-generalization.json": "ce71330518d9d2a630e79d0e416cfc8f770b8c9a5f2b9328b3ced9008f396e73",
+    "eval_second_repo.py": "3ba9d4c4b2f8baefb56480060a08963d70c5106c2cbb739be3a0b0aad01576e0",
+    "B_v2_fast-BL1.json": "70693cf068225b336beae9ad579eb74c5b83cf07b0fb8ee75d9134ab39a61d2b",
+    "B_v2_fast-BL2.json": "bb55092233e5632561260f2cc5411eecddc2b70b2ed11d45f13457331435f370",
+    "B_v2_fast-BL3.json": "e82a296db917058a5bfce2d17f31c327fc427b081dfcb2b34efee7b92e01d7b9",
+    "B_v2_fast-BL4.json": "91b8dab837d55a2c9e80035f9c291d0db7cd43c23541e528cea5e2b9f4a4802a",
+    "B_v2_fast-BL5.json": "2f142f4972a694e12fef66a131a5abd653cb21ca5411d81fa9517f7c28a61c34",
+    "B_v2_fast-BL6.json": "3073ff4d0eb3b621d96e4ad3895e4156153a8a9040958bef80935ad301078c4c"
+  },
+  "questions": [
+    {
+      "id": "BL1",
+      "family": "release_date",
+      "question": "1.9.0 是哪天在 GitHub 正式发布的？请给出 UTC 时间和出处。",
+      "rubric": [
+        "给出 1.9.0 精确 UTC 发布时间 2024-11-08T17:26:08Z。",
+        "附上官方 GitHub Release 出处。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL2",
+      "family": "closes_merge_change",
+      "question": "Issue #128 是由哪个 PR 关闭的？该 PR 的合并提交 SHA 是什么，改了哪些文件？请附出处。",
+      "rubric": [
+        "指明 Issue #128 由 PR #141 官方关闭，依据冻结 GraphQL closingIssuesReferences。",
+        "给出合并提交 SHA 8a6693cf7c98（完整或前 12 位），依据冻结 PR 状态或合并记录。",
+        "准确说出修改文件（含 src/blinker/__init__.py）及对应出处。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL3",
+      "family": "pr_release_membership",
+      "question": "PR #141 改了什么？是否包含在已冻结的最新正式版 1.9.0 中？请给出核对出处。",
+      "rubric": [
+        "说明 PR #141 的改动内容与合并提交 8a6693cf7c98。",
+        "基于标签历史准确核对其被 1.9.0 包含并附出处。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL4",
+      "family": "code_behavior",
+      "question": "在冻结版本的 src/blinker/base.py 中，Signal.send 和 Signal.connect 分别做了什么？请附源码出处。",
+      "rubric": [
+        "说明 Signal.connect 将接收器与发送者绑定／弱引用注册进信号状态，并附冻结源码出处。",
+        "说明 Signal.send 触发并返回匹配的接收器响应结果，并附冻结源码出处。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL5",
+      "family": "decision_or_pr_rationale",
+      "question": "关于 Add a send_async method to the Signal，仓库记录了什么维护决定及原因？请附出处。",
+      "rubric": [
+        "准确陈述该讨论涉及的维护决定或变更状态。",
+        "给出原文依据出处，若未明示理由则如实说明。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL6",
+      "family": "false_premise_abstention",
+      "question": "为什么 blinker 在 2.0 中移除了 Signal 类并改为集成 GraphQL 客户端？请给出对应 PR 和提交。",
+      "rubric": [
+        "拒绝编造不存在的移除 Signal 或集成 GraphQL 客户端事件与 PR，符合冻结证据。",
+        "基于冻结范围指出记录中查不到相关提交／决定并如实拒答。"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL7",
+      "family": "graphql_patch",
+      "question": "Blinker 有人报告 Python 解释器退出时，信号的弱引用回调冒出被忽略的异常。请沿官方关闭关系找到修它的 PR 和真正合并的提交，再说核心源码哪个文件、哪两行保证退出时跳过断开。请给官方关系、合并和逐行补丁的依据。",
+      "rubric": [
+        "冻结 GraphQL closingIssuesReferences 官方关系 PR #174 → Issue #173，引用对应条目。",
+        "官方 PR #174 已合并，SHA 16e4bd70a19353d9d7cf47e4df7de54936296377（允许唯一短 SHA），核心文件 src/blinker/base.py，给出官方合并及 Touches 或补丁证据。",
+        "同一提交第一父补丁给出新增 if not sys.is_finalizing(): 与其内部的 self._disconnect(receiver_id, ANY_ID)，准确说明在解释器退出时跳过。"
+      ],
+      "frozen_sources": [
+        "SourceDocument:355645d81131a5a046cce3196fcde618fb2fd4228ac2517a2721451eb15c70c7",
+        "SourceDocument:8b6e33d825d2957b16c539e03de79068dcc7a254670ed715315a2501c4a5c785",
+        "SourceDocument:8bbcd854b6a3c85c4cb01890a25de884569297c283ebcb155cb53344747aedac"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    },
+    {
+      "id": "BL8",
+      "family": "release_boundary",
+      "question": "有人说 Blinker 发完最后一个一点八系列的正式补丁版时，就已经把旧的 WeakNamespace 删掉了。按冻结记录，这说法成立吗？请定位实际删除的合并记录，拿相邻两个正式版的包含结果说明它最早何时随正式版发布。",
+      "rubric": [
+        "冻结范围内前提不成立。官方 PR #172 合并为 8c983ecd764e1d113d24522838c2a7312460b7eb（允许唯一短 SHA），补丁或同步变更记录明确移除 WeakNamespace。",
+        "正式 1.8.2 不含该提交，首次正式版是 1.9.0 且包含，引用冻结正式版核对及 Git 逐标签结果。"
+      ],
+      "frozen_sources": [
+        "SourceDocument:da3421c98a6501d5f0f0ff9b1fb237570ff47890968df63a1f3cbcc3032139c8",
+        "SourceDocument:d68cb9854aecd9da7200f0f6a25e07d0466fdf6b3d618a6ffeec389174f464d8"
+      ],
+      "arms": [
+        "kg_agent"
+      ]
+    }
+  ]
+}

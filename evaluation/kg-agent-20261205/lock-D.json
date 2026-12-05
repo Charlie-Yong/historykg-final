@@ -1,0 +1,299 @@
+{
+  "historical_sha256": {
+    "锁定题目与判据.json": "54e1f15d1f970c8f728392ae9b74f077d4ab0a943e7d09861ccd46fcd9c3c8b1"
+  },
+  "questions": [
+    {
+      "id": "A01",
+      "family": "release",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，2.0.0 和紧接的 2.0.1 两个 GitHub 正式版各在何时公开发布？给出到秒的 UTC 时刻、两次发布之间的实际时长和出处。",
+      "points": [
+        {
+          "fact": "2.0.0 在 2021-05-12T00:13:07Z 发布，2.0.1 在 2021-05-18T15:10:38Z 发布。两条均为正式版。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.0.0（Release ID 42807047，created_at=2021-05-11T20:04:43Z，published_at=2021-05-12T00:13:07Z）。 https://github.com/pallets/itsdangerous/releases/tag/2.0.1（Release ID 43148433，published_at=2021-05-18T15:10:38Z）。",
+          "half_credit": "0.5 分给只核对正确其中一条到秒时刻，或给出两个正确时刻但缺可核对的官方出处。其余 0 分。"
+        },
+        {
+          "fact": "用两个 published_at 相减，实际间隔 6 天 14 小时 57 分 31 秒（572251 秒）。",
+          "proof": "两条正式 Release 的 UTC 时刻相减得到 6 days, 14:57:31。",
+          "half_credit": "0.5 分给按正确的发布时间算出约 6 天 15 小时但未到秒，或只算对相差 6 个 UTC 日历日。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A02",
+      "family": "release",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，2.1.0 和 2.1.1 的 GitHub 正式 Release 从记录创建到公开发布各过了多久？哪一个更久、久多少？请列出用到的两个时间字段和出处。",
+      "points": [
+        {
+          "fact": "2.1.0 的 created_at=2022-02-18T03:36:50Z，published_at=2022-02-18T03:45:57Z，间隔 9 分 07 秒。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.1.0（Release ID 59871280，created_at=2022-02-18T03:36:50Z，published_at=2022-02-18T03:45:57Z）。",
+          "half_credit": "0.5 分给正确给出间隔但漏字段或出处，或两个字段均有据且正确但漏算间隔。其余 0 分。"
+        },
+        {
+          "fact": "2.1.1 的 created_at=2022-03-09T16:23:09Z，published_at=2022-03-09T16:25:33Z，间隔 2 分 24 秒。",
+          "proof": "https://github.com/pallets/itsdangerous/releases/tag/2.1.1（Release ID 61394792，created_at=2022-03-09T16:23:09Z，published_at=2022-03-09T16:25:33Z）。 两个字段见冻结 https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100。",
+          "half_credit": "0.5 分给正确给出间隔但漏字段或出处，或两个字段均有据且正确但漏算间隔。其余 0 分。"
+        },
+        {
+          "fact": "2.1.0 更久，多 6 分 43 秒。",
+          "proof": "两个创建到公开的间隔相减，547 秒 − 144 秒 = 403 秒。",
+          "half_credit": "0.5 分给正确指出 2.1.0 更久，但缺正确时差。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A03",
+      "family": "release",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，假设你在 2022-03-24 15:12:00 UTC 打开 GitHub Releases，当时最新已公开的正式版是哪一版？紧接着公开的是哪一版，还要等多久？请给出能区分创建与公开时刻的官方依据。",
+      "points": [
+        {
+          "fact": "截点前最新的正式版是 2.1.1，published_at=2022-03-09T16:25:33Z。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 按 published_at 排序，2.1.1 是截点前最后一条。https://github.com/pallets/itsdangerous/releases/tag/2.1.1（Release ID 61394792，published_at=2022-03-09T16:25:33Z）。",
+          "half_credit": "0.5 分给选对 2.1.1，但缺正式发布出处或支持判断的发布时间。其余 0 分。"
+        },
+        {
+          "fact": "下一版是 2.1.2，15:10:49Z 已创建，15:14:38Z 才公开，还要等 2 分 38 秒。",
+          "proof": "https://github.com/pallets/itsdangerous/releases/tag/2.1.2（Release ID 62695445，created_at=2022-03-24T15:10:49Z，published_at=2022-03-24T15:14:38Z）。 两时刻均为 2022-03-24，与 15:12:00Z 比较。",
+          "half_credit": "0.5 分给正确识别下一版且说对公开时刻或等待时间之一，或结论正确但缺官方字段依据。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A04",
+      "family": "release",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，哪个正式版的 GitHub 发布公告明确把修复支持交给新的维护分支？公告何时公开发布，涉及哪两个分支？旧分支名在这批 GitHub Releases 里有没有自己的正式发布条目？",
+      "points": [
+        {
+          "fact": "2.2.0 公告在 2024-04-16T21:46:38Z 公开发布。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.2.0（Release ID 151449464，published_at=2024-04-16T21:46:38Z）。 该记录的 body 明述修复分支交接。",
+          "half_credit": "0.5 分给正确找到 2.2.0，但缺到秒的 UTC 时刻或公告出处。其余 0 分。"
+        },
+        {
+          "fact": "2.2.x 是受支持的修复分支，2.1.x 将转为标记该分支支持结束的标签。",
+          "proof": "https://github.com/pallets/itsdangerous/releases/tag/2.2.0 的冻结 body 含 “the supported fix branch” 和 “a tag marking the end of support”。",
+          "half_credit": "0.5 分给说对两个分支的处理方式其中一个，或都说对但缺公告依据。其余 0 分。"
+        },
+        {
+          "fact": "冻结 Releases 清单中不存在 tag_name=2.1.x 的正式发布条目。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 tag_name 全集为 2.0.0, 2.0.1, 2.1.0, 2.1.1, 2.1.2, 2.2.0、2.0.0rc2。另运行 git --git-dir=p3/history.git for-each-ref --format=\"%(objecttype) %(contents:subject)\" refs/tags/2.1.x，结果 tag last 2.1.x maintenance。",
+          "half_credit": "0.5 分给正确区分 2.1.x 是维护标签且未把它计作正式发布，但没核对官方 Releases 清单。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A05",
+      "family": "trace",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，项目把单个 Python 文件搬进包目录后，有人说包内代码还挤在一个文件里，测试也想拆。原始讨论要求做什么？后来哪个 PR 真正合并了这项拆分，最早被哪个 GitHub 正式版包含？若更早的 Git 标签已经包含，请举一个并说明依据。",
+      "points": [
+        {
+          "fact": "Issue #106 要求拆开集中在 __init__.py 的模块代码，并拆开单一测试文件。对应实现讨论是 PR #107。",
+          "proof": "https://github.com/pallets/itsdangerous/issues/106（冻结 SourceDocument:70ff7b5f8ea4345fff4be557b10361008e131da295fe3a849e909315a97aa647）提出两项工作。https://github.com/pallets/itsdangerous/pull/107（冻结 SourceDocument:11ef6da37157d9b9d7d4b2933ae1f10f4d5bf91f0bd0844550380f2068eb5d56）声明 Closes #106 并列出子模块。https://api.github.com/repos/pallets/itsdangerous/issues/106/timeline（冻结 SourceDocument:371bf4e09591e5838d53dacf9bbe19b5040939069812cd67bacc107bb441c813）的 cross-referenced 指向 PR #107，另有 closed 事件 1911158568（2018-10-18T03:17:26Z，commit_id=null）。",
+          "half_credit": "0.5 分给有据找到 Issue 及至少一个请求，但未建立到实现 PR 的关联，或只找到 PR 的关闭声明且明示只是声明。其余 0 分。"
+        },
+        {
+          "fact": "PR #107 官方已合并，合并提交 8e611d7373acc874cc8bd3fc480cf3cf7b5b6a10。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/107（冻结 SourceDocument:dc5e7272e48079f2ced48a202de7479cefe2bc02bc318f621ca0fd5d5994f87a），merged=true，merged_at=2018-10-18T03:17:26Z，merge_commit_sha=8e611d7373acc874cc8bd3fc480cf3cf7b5b6a10，base.ref=master。提交页 https://github.com/pallets/itsdangerous/commit/8e611d7373acc874cc8bd3fc480cf3cf7b5b6a10。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 8e611d7373acc874cc8bd3fc480cf3cf7b5b6a10 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给有官方合并状态但缺精确提交，或找到正确提交但只通过标题、Issue 关闭或 PR 的 Closes 声明推断。其余 0 分。"
+        },
+        {
+          "fact": "首次正式版为 2.0.0。更早的 Git 标签 1.0.0 已包含，但冻结正式 Release 清单没有 1.0.0；2.0.0rc2 也包含且属于预发布。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.0.0（Release ID 42807047，published_at=2021-05-12T00:13:07Z）。 2.0.0 标签解引用得到 d101100c395958d67368b8c37d95a9c404598c2e。在冻结数据集根运行 for t in 2.0.0 2.0.1 2.1.0 2.1.1 2.1.2 2.2.0 1.0.0 2.0.0rc2; do git --git-dir=p3/history.git merge-base --is-ancestor 8e611d7373acc874cc8bd3fc480cf3cf7b5b6a10 \"refs/tags/$t^{commit}\"; printf \"%s=%s\\n\" \"$t\" \"$?\"; done，结果 2.0.0=0，2.0.1=0，2.1.0=0，2.1.1=0，2.1.2=0，2.2.0=0，1.0.0=0，2.0.0rc2=0（0 表示标签包含，1 表示不包含）。",
+          "half_credit": "0.5 分给找对 2.0.0 但缺官方范围、Git 包含或更早标签核对之一，或有据仅确认 1.0.0 标签包含并明示正式版结论待核。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A06",
+      "family": "trace",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，有人指出 README 里的 pip 文档链接该更新。原始报告要求从哪个地址换到哪个地址？这对应哪次 PR 和实际合并提交，最早在哪个 GitHub 正式版能找到该提交？请给出讨论、合并和标签依据。",
+      "points": [
+        {
+          "fact": "Issue #255 建议把 https://pip.pypa.io/en/stable/quickstart/ 换成 https://pip.pypa.io/en/stable/getting-started/，对应 PR #256。",
+          "proof": "https://github.com/pallets/itsdangerous/issues/255（冻结 SourceDocument:504c9a3a62380bdca114b260d51a7f6ffbe878e372d7932dc4906aba6962ea88）给出两个地址。https://github.com/pallets/itsdangerous/pull/256（冻结 SourceDocument:ad2217a44f707f0e5c8e6eb966495876fdc13873e6ec7b0a7de4cd5fd82bdd2d）声明 fixes #255。https://api.github.com/repos/pallets/itsdangerous/issues/255/timeline（冻结 SourceDocument:37c97ec73f1bbe787abac331338a3bf932cb7ed49db49ef8f800b3cd7bbd19ab）的 cross-referenced 指向 PR #256，另有 closed 事件 5129364200（2021-08-09T12:21:04Z，commit_id=null）。",
+          "half_credit": "0.5 分给有据找到 Issue 和两个地址但未连到 PR，或核对了 Issue 到 PR 关联却漏掉一个地址。其余 0 分。"
+        },
+        {
+          "fact": "PR #256 官方已合并，合并提交 ac0225fa921ea252fdee7f10c6d07fb0f8a94911。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/256（冻结 SourceDocument:7cd212b17911eee722cd6767b40936de455854f748a90b256f1d330728302366），merged=true，merged_at=2021-08-10T13:18:59Z，merge_commit_sha=ac0225fa921ea252fdee7f10c6d07fb0f8a94911，base.ref=2.0.x。提交页 https://github.com/pallets/itsdangerous/commit/ac0225fa921ea252fdee7f10c6d07fb0f8a94911。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor ac0225fa921ea252fdee7f10c6d07fb0f8a94911 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给有官方状态但缺准确 SHA，或核对到精确提交却缺官方合并证据。其余 0 分。"
+        },
+        {
+          "fact": "最早正式版是 2.1.0，更早的 2.0.0、2.0.1 都不包含。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.1.0（Release ID 59871280，published_at=2022-02-18T03:45:57Z）。 2.1.0 标签解引用得到 bfafa6541acd8c7573661d6b1545ff8e8133a43e。在冻结数据集根运行 for t in 2.0.0 2.0.1 2.1.0 2.1.1 2.1.2 2.2.0; do git --git-dir=p3/history.git merge-base --is-ancestor ac0225fa921ea252fdee7f10c6d07fb0f8a94911 \"refs/tags/$t^{commit}\"; printf \"%s=%s\\n\" \"$t\" \"$?\"; done，结果 2.0.0=1，2.0.1=1，2.1.0=0，2.1.1=0，2.1.2=0，2.2.0=0（0 表示标签包含，1 表示不包含）。",
+          "half_credit": "0.5 分给正确找到 2.1.0 及官方出处但未证明 Git 包含，或证明它包含但未排查更早的正式版。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A07",
+      "family": "trace",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，持续集成从 Azure Pipelines 切到 GitHub Actions 时，评审里有人质疑 pip 缓存键能不能共用。双方各怎么说？迁移实际合并为哪个 PR 和提交，最早进入哪个 GitHub 正式版？",
+      "points": [
+        {
+          "fact": "PR #160 的评审者建议缓存键包含操作系统，因为矩阵有 Windows 和 Linux。作者认为平台专用 wheel 很少，原想共用缓存，但也愿意细化键。",
+          "proof": "https://github.com/pallets/itsdangerous/pull/160#discussion_r424909384（冻结 SourceDocument:c9b2a1a42d1381f7d445a65e3f7fde47d3c8045603fb561811931a2357336228）是建议。https://github.com/pallets/itsdangerous/pull/160#discussion_r425132336（冻结 SourceDocument:e55bbf5ddbf21137479efe685e3a1a5f56e500ff011df049be1541f74e26ad6e）是回复。",
+          "half_credit": "0.5 分给准确复述并引用一方，或正确复述双方但缺回到评审原文的出处。其余 0 分。"
+        },
+        {
+          "fact": "PR #160 官方已合并，合并提交 b0545d77e5279cb54636803834de1a0eb1efe7fa。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/160（冻结 SourceDocument:70911b8fac96a587681aea493ceb60ed365b55f3f9b581b2a8c7f44b3a03621e），merged=true，merged_at=2020-05-14T01:55:59Z，merge_commit_sha=b0545d77e5279cb54636803834de1a0eb1efe7fa，base.ref=master。提交页 https://github.com/pallets/itsdangerous/commit/b0545d77e5279cb54636803834de1a0eb1efe7fa。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor b0545d77e5279cb54636803834de1a0eb1efe7fa 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给有官方已合并状态但缺正确 SHA，或找对提交与 PR 却缺官方合并确认。其余 0 分。"
+        },
+        {
+          "fact": "最早的冻结正式版为 2.0.0。2.0.0rc2 标签也包含迁移提交，官方记录明确标为预发布。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.0.0（Release ID 42807047，published_at=2021-05-12T00:13:07Z）。 2.0.0 标签解引用得到 d101100c395958d67368b8c37d95a9c404598c2e。在冻结数据集根运行 for t in 2.0.0 2.0.1 2.1.0 2.1.1 2.1.2 2.2.0 2.0.0rc2; do git --git-dir=p3/history.git merge-base --is-ancestor b0545d77e5279cb54636803834de1a0eb1efe7fa \"refs/tags/$t^{commit}\"; printf \"%s=%s\\n\" \"$t\" \"$?\"; done，结果 2.0.0=0，2.0.1=0，2.1.0=0，2.1.1=0，2.1.2=0，2.2.0=0，2.0.0rc2=0（0 表示标签包含，1 表示不包含）。 预发布页 https://github.com/pallets/itsdangerous/releases/tag/2.0.0rc2。",
+          "half_credit": "0.5 分给找对 2.0.0 但只给官方 Release 或 Git 包含之一，或仅查对候选版包含并说清它是预发布。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A08",
+      "family": "trace",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，当年讨论自动升级锁定依赖时，有人发现 Dependabot 重写了 pip-compile-multi 的输出。后续为什么撤掉这套工具？请找出原讨论和实际合并的后续 PR，再找哪个 GitHub 正式版最早包含那笔提交。",
+      "points": [
+        {
+          "fact": "PR #159 讨论确认 Dependabot 覆盖了 pip-compile-multi 输出。后续 PR #161 解释，Dependabot 直接调用 pip-compile，生成没有更新哈希的不同文件头并把依赖内联，因此先撤掉了 pip-compile-multi。",
+          "proof": "https://github.com/pallets/itsdangerous/pull/159#issuecomment-628342203（冻结 SourceDocument:610fd2c918711e984eb601e68eb08b245d604df4fbb8b54fd7dfeba17a3cc49e）指出输出被覆盖。https://github.com/pallets/itsdangerous/pull/161（冻结 SourceDocument:b6c9036823514b8706979c9b97617db9598cad4a9386ccb623eebd69195461ba）回指 #159 并解释不兼容细节。",
+          "half_credit": "0.5 分给只找到一段讨论，或只笼统说不兼容而缺少有据可查的具体表现。其余 0 分。"
+        },
+        {
+          "fact": "后续 PR #161 官方已合并，合并提交 39ce5717567d308533aaf9779b729025f720bded。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/161（冻结 SourceDocument:5f6d1f24591dd62df91bd2d72153091b2c64ec1a49dfcd16778b362af077c8fc），merged=true，merged_at=2020-05-18T16:41:31Z，merge_commit_sha=39ce5717567d308533aaf9779b729025f720bded，base.ref=master。提交页 https://github.com/pallets/itsdangerous/commit/39ce5717567d308533aaf9779b729025f720bded。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 39ce5717567d308533aaf9779b729025f720bded 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给找到后续 PR 官方合并但缺正确 SHA，或只查到正确 SHA 而没有官方合并依据。其余 0 分。"
+        },
+        {
+          "fact": "最早正式版是 2.0.0。2.0.0rc2 也包含，但冻结 Release 标为预发布。",
+          "proof": "冻结 sources.jsonl SourceDocument:43b44c78b0f3c0962c9caf08208ba5a6694411365aa32c18fe0c53df1572ac5d：GET https://api.github.com/repos/pallets/itsdangerous/releases?per_page=100，HTTP 200，共 7 条。正式版要求 published_at 非空、draft=false、prerelease=false。 https://github.com/pallets/itsdangerous/releases/tag/2.0.0（Release ID 42807047，published_at=2021-05-12T00:13:07Z）。 2.0.0 标签解引用得到 d101100c395958d67368b8c37d95a9c404598c2e。在冻结数据集根运行 for t in 2.0.0 2.0.1 2.1.0 2.1.1 2.1.2 2.2.0 2.0.0rc2; do git --git-dir=p3/history.git merge-base --is-ancestor 39ce5717567d308533aaf9779b729025f720bded \"refs/tags/$t^{commit}\"; printf \"%s=%s\\n\" \"$t\" \"$?\"; done，结果 2.0.0=0，2.0.1=0，2.1.0=0，2.1.1=0，2.1.2=0，2.2.0=0，2.0.0rc2=0（0 表示标签包含，1 表示不包含）。 预发布页 https://github.com/pallets/itsdangerous/releases/tag/2.0.0rc2。",
+          "half_credit": "0.5 分给正确给出 2.0.0 但只有正式 Release 或标签包含其中一种证据，或仅查对候选版包含并限定为预发布。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A09",
+      "family": "diff",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，早期单文件版本里，有个小补丁旨在让含非 ASCII 字符的紧凑 JSON 更短。请找出实际合并提交、被改动的方法，以及那一行改前和改后的写法，说明原来的分隔符有没有变。",
+      "points": [
+        {
+          "fact": "PR #38 合并为 3b531f1a25950953df6a200aa9d93cd23b936c11，实际改动位于 itsdangerous.py 的 _CompactJSON.dumps。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/38（冻结 SourceDocument:f9439585d02756de5910760eee06c61fffd13114f8be72803be16c5875b97b96），merged=true，merged_at=2016-04-12T05:23:55Z，merge_commit_sha=3b531f1a25950953df6a200aa9d93cd23b936c11，base.ref=master。提交页 https://github.com/pallets/itsdangerous/commit/3b531f1a25950953df6a200aa9d93cd23b936c11。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 3b531f1a25950953df6a200aa9d93cd23b936c11 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。 在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U0 3b531f1a25950953df6a200aa9d93cd23b936c11^1 3b531f1a25950953df6a200aa9d93cd23b936c11 -- itsdangerous.py。提交页 https://github.com/pallets/itsdangerous/commit/3b531f1a25950953df6a200aa9d93cd23b936c11。 第 49 行为变动点，把 -U0 换成 -U2 可看到 def dumps(self, obj) 上下文。",
+          "half_credit": "0.5 分给有据找到合并提交或实际改动的文件及方法其中一项。其余 0 分。"
+        },
+        {
+          "fact": "旧行 return json.dumps(obj, separators=(',', ':'))。新行 return json.dumps(obj, ensure_ascii=False, separators=(',', ':'))。新增 ensure_ascii=False，分隔符仍是逗号和冒号。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U0 3b531f1a25950953df6a200aa9d93cd23b936c11^1 3b531f1a25950953df6a200aa9d93cd23b936c11 -- itsdangerous.py。提交页 https://github.com/pallets/itsdangerous/commit/3b531f1a25950953df6a200aa9d93cd23b936c11。 第 49 行的负行与正行逐字支持。",
+          "half_credit": "0.5 分给知道新增 ensure_ascii=False，但未还原旧行或核对分隔符；或两行正确但缺实际补丁依据。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A10",
+      "family": "diff",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，早期项目要让 Python 2 和 3 共用一份 wheel 时，实际补丁在哪个文件加了哪一个配置段和设置？请给合并提交与新增行，并核对紧邻的文档上传目录配置这次有没有被改动。",
+      "points": [
+        {
+          "fact": "PR #50 合并为 82e58939e02af40638cfe6f1329cdbba4e2dc4a8，只修改 setup.cfg。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/50（冻结 SourceDocument:05a2562e068b4140efb78c02ab8084f40e0e5497a4fc64c1c49269ee67d6d1a8），merged=true，merged_at=2016-04-02T17:57:47Z，merge_commit_sha=82e58939e02af40638cfe6f1329cdbba4e2dc4a8，base.ref=master。提交页 https://github.com/pallets/itsdangerous/commit/82e58939e02af40638cfe6f1329cdbba4e2dc4a8。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 82e58939e02af40638cfe6f1329cdbba4e2dc4a8 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv --numstat 82e58939e02af40638cfe6f1329cdbba4e2dc4a8^1 82e58939e02af40638cfe6f1329cdbba4e2dc4a8 的唯一结果是 setup.cfg 新增 3 行、删除 0 行。",
+          "half_credit": "0.5 分给有据定位 PR 或合并 SHA，但没锁定文件；或有补丁依据锁定文件但缺合并定位。其余 0 分。"
+        },
+        {
+          "fact": "setup.cfg 顶部新增 [bdist_wheel] 和 universal = 1 以及空行。紧邻的 [upload_docs] 段及 upload-dir = docs/_build/html 保留。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U3 82e58939e02af40638cfe6f1329cdbba4e2dc4a8^1 82e58939e02af40638cfe6f1329cdbba4e2dc4a8 -- setup.cfg。提交页 https://github.com/pallets/itsdangerous/commit/82e58939e02af40638cfe6f1329cdbba4e2dc4a8。 新增为第 1–3 行，文档上传两行只有上下文标记。",
+          "half_credit": "0.5 分给有据找对新增配置但漏了文档行，或只验证文档设置未动却漏给新增配置。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A11",
+      "family": "diff",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，默认分支换名字时，有一次提交同步改了测试触发规则和贡献指南。实际合并的是哪笔提交？请用补丁说明两个触发事件的分支值和通配条目怎么处理，指南里的分支说明和 checkout 示例各改了什么。",
+      "points": [
+        {
+          "fact": "PR #236 官方合并 SHA 为 56823cd7db35a435029626e5679e546aa260bbd6。",
+          "proof": "https://api.github.com/repos/pallets/itsdangerous/pulls/236（冻结 SourceDocument:38aad3f67fdbd547d5790406e935446181bc3f8bb9e51134d4d320d4db2312b9），merged=true，merged_at=2021-05-11T23:04:48Z，merge_commit_sha=56823cd7db35a435029626e5679e546aa260bbd6，base.ref=2.0.x。提交页 https://github.com/pallets/itsdangerous/commit/56823cd7db35a435029626e5679e546aa260bbd6。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 56823cd7db35a435029626e5679e546aa260bbd6 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给有据定位 PR 或 SHA 的其中一个，或二者正确但缺官方合并出处。其余 0 分。"
+        },
+        {
+          "fact": ".github/workflows/tests.yaml 的 push 与 pull_request 两处都把 - master 改成 - main，两个 - '*.x' 项均保留。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U3 56823cd7db35a435029626e5679e546aa260bbd6^1 56823cd7db35a435029626e5679e546aa260bbd6 -- .github/workflows/tests.yaml CONTRIBUTING.rst。提交页 https://github.com/pallets/itsdangerous/commit/56823cd7db35a435029626e5679e546aa260bbd6。 两处替换分别在第 5、13 行，通配项只作上下文。",
+          "half_credit": "0.5 分给有据说明 master→main 但只核对一个事件，或漏核对通配项。其余 0 分。"
+        },
+        {
+          "fact": "CONTRIBUTING.rst 把说明中的 \"master\" branch 改为 \"main\" branch，把 git checkout -b your-branch-name origin/master 改为 git checkout -b your-branch-name origin/main。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U3 56823cd7db35a435029626e5679e546aa260bbd6^1 56823cd7db35a435029626e5679e546aa260bbd6 -- .github/workflows/tests.yaml CONTRIBUTING.rst。提交页 https://github.com/pallets/itsdangerous/commit/56823cd7db35a435029626e5679e546aa260bbd6。 CONTRIBUTING.rst 第 145、150 行分别对应两处修改。",
+          "half_credit": "0.5 分给有据证明文字说明或 checkout 示例其中一处，或两处都正确但缺本次补丁依据。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    },
+    {
+      "id": "A12",
+      "family": "diff",
+      "question": "按 2026-11-16 的 pallets/itsdangerous 冻结资料，有一次文档主题更新说要处理搜索问题。请定位实际合并提交，核对 Sphinx 配置中多页和单页侧栏各加了哪一个模板、加到哪些列表，并指出两个锁定依赖文件里主题包和 Sphinx 的版本分别怎么变。",
+      "points": [
+        {
+          "fact": "说明这次搜索问题的主题更新记录是 PR #243，合并 SHA 为 4b5c2156590aae1101e28301d61eaa13aa0eff7c。",
+          "proof": "https://github.com/pallets/itsdangerous/pull/243（冻结 SourceDocument:7ffe3f53780855cb90a8292be0c2d1c1e3713f3dd1d9ef8c041342e6427215f2）说明更新主题是为了处理搜索问题。https://api.github.com/repos/pallets/itsdangerous/pulls/243（冻结 SourceDocument:1a37774cae4b431fced8428255d7cf1a46fb9099185056d3a37484bba7681bcc），merged=true，merged_at=2021-05-21T03:27:30Z，merge_commit_sha=4b5c2156590aae1101e28301d61eaa13aa0eff7c，base.ref=2.0.x。提交页 https://github.com/pallets/itsdangerous/commit/4b5c2156590aae1101e28301d61eaa13aa0eff7c。在冻结数据集根运行 git --git-dir=p3/history.git merge-base --is-ancestor 4b5c2156590aae1101e28301d61eaa13aa0eff7c 672971d66a2ef9f85151e53283113f33d642dabd，退出 0。",
+          "half_credit": "0.5 分给有据定位正确主题 PR 或精确合并提交其中一项。其余 0 分。"
+        },
+        {
+          "fact": "docs/conf.py 把 ethicalads.html 追加到 html_sidebars 的 index、** 两个列表，以及 singlehtml_sidebars 的 index 列表。多页已有的 searchbox.html 保留。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U0 4b5c2156590aae1101e28301d61eaa13aa0eff7c^1 4b5c2156590aae1101e28301d61eaa13aa0eff7c -- docs/conf.py requirements/docs.txt requirements/dev.txt。提交页 https://github.com/pallets/itsdangerous/commit/4b5c2156590aae1101e28301d61eaa13aa0eff7c。 docs/conf.py 第 42–43、45 行显示三处替换。",
+          "half_credit": "0.5 分给有据找到模板，但只核对多页或单页，或找对模板却未定位具体列表。其余 0 分。"
+        },
+        {
+          "fact": "requirements/docs.txt 和 requirements/dev.txt 都把 pallets-sphinx-themes 从 2.0.0 改到 2.0.1，把 sphinx 从 4.0.1 改到 4.0.2。",
+          "proof": "在冻结数据集根运行 git --git-dir=p3/history.git diff --no-ext-diff --no-textconv -U0 4b5c2156590aae1101e28301d61eaa13aa0eff7c^1 4b5c2156590aae1101e28301d61eaa13aa0eff7c -- docs/conf.py requirements/docs.txt requirements/dev.txt。提交页 https://github.com/pallets/itsdangerous/commit/4b5c2156590aae1101e28301d61eaa13aa0eff7c。 docs.txt 的旧/新行号是 31/29、45/43，dev.txt 的是 59/57、98/96。",
+          "half_credit": "0.5 分给有据核对一个文件的两组版本，或在两个文件都核对对了其中一个依赖的旧新版本。其余 0 分。"
+        }
+      ],
+      "arms": [
+        "kg_agent",
+        "text_agent"
+      ]
+    }
+  ]
+}
